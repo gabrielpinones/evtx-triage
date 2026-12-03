@@ -111,6 +111,11 @@ fn csv_has_one_row_per_event() {
     let mut reader = csv::Reader::from_reader(output.stdout.as_slice());
     let headers = reader.headers().unwrap().clone();
     assert_eq!(&headers[0], "ts");
+    let flag_reasons_idx = headers
+        .iter()
+        .position(|h| h == "flag_reasons")
+        .expect("CSV has flag_reasons header");
+    assert_eq!(headers.get(flag_reasons_idx + 1), Some("attack"));
     assert!(headers.iter().any(|h| h == "flags"));
     let rows: Vec<csv::StringRecord> = reader.records().map(Result::unwrap).collect();
     assert_eq!(rows.len(), golden_windows_events().len());
@@ -249,7 +254,7 @@ fn table_format_is_plain_text_when_not_on_a_terminal() {
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.starts_with("TIME (UTC)"));
     assert!(!text.contains('\u{1b}'), "no ANSI codes in a pipe");
-    assert!(text.contains("! high   log_cleared"));
+    assert!(text.contains("! high   log_cleared [T1070.001]:"));
 
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(!stderr.contains('\u{1b}'));
@@ -370,4 +375,58 @@ fn triage_profile_hides_unflagged_noisy_kinds_and_full_shows_them() {
         !full_stderr.contains("hidden by the triage profile"),
         "full profile must not print hidden events line:\n{full_stderr}"
     );
+}
+
+#[test]
+fn rules_examples_show_up_in_table_output_with_attack_ids_and_summary() {
+    let all_fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let rules_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("rules/examples");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_evtx-triage"))
+        .arg("timeline")
+        .arg(&all_fixtures)
+        .arg("--rules")
+        .arg(&rules_dir)
+        .args(["--format", "table"])
+        .env_remove("NO_COLOR")
+        .env_remove("CLICOLOR")
+        .env_remove("CLICOLOR_FORCE")
+        .output()
+        .expect("the binary runs");
+
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let table = String::from_utf8(output.stdout).expect("table is UTF-8");
+    assert!(!table.contains('\u{1b}'), "no ANSI escapes in table");
+    assert!(
+        table.contains("! low    win_whoami_recon [T1033]: whoami executed by IEWIN7\\IEUser"),
+        "missing win_whoami_recon flag with attack id in table:\n{table}"
+    );
+    assert!(
+        table.contains("! medium win_system_shell [T1059.001, T1059.003]: System-integrity shell "),
+        "missing win_system_shell flag with attack ids in table:\n{table}"
+    );
+    assert!(
+        table.contains(
+            "! medium linux_remote_download [T1105]: Remote download by uid:0 via /usr/bin/curl"
+        ),
+        "missing linux_remote_download flag with attack id in table:\n{table}"
+    );
+
+    let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
+    for rule_id in [
+        "win_whoami_recon",
+        "win_system_shell",
+        "linux_remote_download",
+    ] {
+        assert!(
+            stderr.contains(rule_id),
+            "expected {rule_id} in summary on stderr:\n{stderr}"
+        );
+    }
 }

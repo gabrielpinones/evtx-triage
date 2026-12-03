@@ -1,0 +1,15 @@
+# Detects Linux commands downloading remote payloads with curl or wget over HTTP or HTTPS.
+id: linux_remote_download
+title: Remote download by {user} via {process} ({command_line})
+severity: medium
+attack: [T1105]
+kinds: [process_create, privileged_command]
+all:
+  - field: command_line
+    regex: (?:^|[\s/])(?:curl|wget)\b.*https?://
+    case_insensitive: true
+any:
+  - field: source
+    equals: auditd
+  - field: source
+    equals: journald

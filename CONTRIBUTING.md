@@ -36,7 +36,8 @@ CI runs these commands on `ubuntu-latest` and `windows-latest`.
 - `src/source/evtx/`: `EvtxSource`, the dispatch table (`dispatch`) and per-event extractors (`account`, `fields`, `kerberos`, `logon`, `powershell`, `process`, `reader`, `service`, `task`).
 - `src/source/journald.rs`: `JournaldSource` for `journalctl -o json` exports.
 - `src/source/auditd.rs`: `AuditdSource` for Linux `audit.log` files.
-- `src/detect/mod.rs`: `Rule` trait, `DetectOptions`, `default_rules`, and `run`, with rules in `encoded_powershell`, `remote_logon_service`, and `extras`.
+- `src/detect/mod.rs`: `Rule` trait, `DetectOptions`, `default_rules`, and `run`, with rules in `encoded_powershell`, `remote_logon_service`, `extras`, `process_rules`, `identity_rules` and `evasion_rules`.
+- `src/detect/yaml.rs`: `load_rules`, which reads the `--rules` directory and turns each YAML rule into a `Rule`. Example rules live in `rules/examples/`.
 - `src/output/mod.rs`: `write_jsonl`, `write_csv`, and `write_table` writers.
 - `src/inspect/`: hand-written EVTX header, chunk, and record-framing checker (`inspect_file`, `inspect_bytes`).
 - `tests/timeline_cli.rs` and `tests/inspect_cli.rs`: the main results of each subcommand against the fixture logs.
@@ -67,10 +68,12 @@ Keep output deterministic. `collect_files` sorts directory entries by file name,
 
 ## Add a detection rule
 
-1. Implement `Rule` in `src/detect/extras.rs` or a new submodule of `src/detect/mod.rs`. Return a stable `snake_case` ID from `id`, and push `Flag` values in `apply` without reordering, adding, or removing events.
+1. Implement `Rule` in the `src/detect/` module that fits (`process_rules`, `identity_rules`, `evasion_rules`, `extras`) or a new one. Return a stable `snake_case` ID from `id`, and push `Flag` values in `apply` without reordering, adding, or removing events. Every flag carries the ATT&CK technique ids it points to in `attack`, and a correlation rule puts the earlier event in `related`. Keep state per host instead of rescanning the slice for each event, and print durations in reasons with `format_duration`.
 2. Register the rule in `detect::default_rules` in `src/detect/mod.rs` and add its ID to `default_rules_returns_each_rule_id_exactly_once`.
 3. Write unit tests covering boundary conditions such as window edges and thresholds, and update `tests/timeline_cli.rs` if the rule fires on existing fixtures.
-4. Add the rule to the `Suspicion flags` table in `README.md`.
+4. Add the rule, its severity and its techniques to the `Suspicion flags` table in `README.md`.
+
+A rule that looks at one event and needs no code can be a YAML file instead; see `Rules in YAML` in `README.md`.
 
 ## Add a log source
 

@@ -6,7 +6,7 @@ use std::collections::{HashMap, VecDeque};
 
 use jiff::{SignedDuration, Timestamp};
 
-use crate::detect::{Rule, non_empty};
+use crate::detect::{Rule, format_duration, non_empty};
 use crate::model::{EventKind, EventRef, Flag, Severity, SourceKind, TimelineEvent};
 
 const SUSPICIOUS_SERVICE_PATTERNS: &[&str] = &[
@@ -43,12 +43,18 @@ const INTERPRETERS: &[&str] = &[
     "node",
 ];
 
+const LOG_CLEARED_ID: &str = "log_cleared";
+const SERVICE_SUSPICIOUS_PATH_ID: &str = "service_suspicious_path";
+const FAILED_LOGON_BURST_ID: &str = "failed_logon_burst";
+const LOGON_AFTER_FAILED_BURST_ID: &str = "logon_after_failed_burst";
+const EXEC_FROM_TMP_ID: &str = "exec_from_tmp";
+
 /// Flags every `LogClear` event.
 pub struct LogCleared;
 
 impl Rule for LogCleared {
-    fn id(&self) -> &'static str {
-        "log_cleared"
+    fn id(&self) -> &str {
+        LOG_CLEARED_ID
     }
 
     fn apply(&self, events: &mut [TimelineEvent]) {
@@ -62,10 +68,11 @@ impl Rule for LogCleared {
                 None => format!("Security audit log cleared by {user}"),
             };
             event.flags.push(Flag {
-                rule: self.id(),
+                rule: LOG_CLEARED_ID.into(),
                 severity: Severity::High,
                 reason,
                 related: Vec::new(),
+                attack: vec!["T1070.001".into()],
             });
         }
     }
@@ -76,8 +83,8 @@ impl Rule for LogCleared {
 pub struct ServiceSuspiciousPath;
 
 impl Rule for ServiceSuspiciousPath {
-    fn id(&self) -> &'static str {
-        "service_suspicious_path"
+    fn id(&self) -> &str {
+        SERVICE_SUSPICIOUS_PATH_ID
     }
 
     fn apply(&self, events: &mut [TimelineEvent]) {
@@ -93,10 +100,11 @@ impl Rule for ServiceSuspiciousPath {
                 continue;
             };
             event.flags.push(Flag {
-                rule: self.id(),
+                rule: SERVICE_SUSPICIOUS_PATH_ID.into(),
                 severity: Severity::Medium,
                 reason,
                 related: Vec::new(),
+                attack: vec!["T1543.003".into(), "T1569.002".into()],
             });
         }
     }
@@ -186,8 +194,8 @@ struct FailureBurstState {
 }
 
 impl Rule for FailedLogonBurst {
-    fn id(&self) -> &'static str {
-        "failed_logon_burst"
+    fn id(&self) -> &str {
+        FAILED_LOGON_BURST_ID
     }
 
     fn apply(&self, events: &mut [TimelineEvent]) {
@@ -216,21 +224,19 @@ impl Rule for FailedLogonBurst {
             if !state.flagged_in_window && state.timestamps.len() >= self.burst_threshold {
                 state.flagged_in_window = true;
                 let count = state.timestamps.len();
+                let window = format_duration(self.window);
                 let reason = match non_empty(event.user.as_deref()) {
                     Some(user) => format!(
-                        "{count} failed logons from {origin} within {:#} (last user: {user})",
-                        self.window
+                        "{count} failed logons from {origin} within {window} (last user: {user})"
                     ),
-                    None => format!(
-                        "{count} failed logons from {origin} within {:#}",
-                        self.window
-                    ),
+                    None => format!("{count} failed logons from {origin} within {window}"),
                 };
                 event.flags.push(Flag {
-                    rule: self.id(),
+                    rule: FAILED_LOGON_BURST_ID.into(),
                     severity: Severity::Medium,
                     reason,
                     related: Vec::new(),
+                    attack: vec!["T1110".into()],
                 });
             }
         }
@@ -263,8 +269,8 @@ struct BurstSuccessState {
 }
 
 impl Rule for LogonAfterFailedBurst {
-    fn id(&self) -> &'static str {
-        "logon_after_failed_burst"
+    fn id(&self) -> &str {
+        LOGON_AFTER_FAILED_BURST_ID
     }
 
     fn apply(&self, events: &mut [TimelineEvent]) {
@@ -317,13 +323,14 @@ impl Rule for LogonAfterFailedBurst {
                     if within_window && *last_ts <= event.ts {
                         let user = non_empty(event.user.as_deref()).unwrap_or("unknown user");
                         event.flags.push(Flag {
-                            rule: self.id(),
+                            rule: LOGON_AFTER_FAILED_BURST_ID.into(),
                             severity: Severity::High,
                             reason: format!(
                                 "Successful logon by {user} from {origin} after {} failed attempts",
                                 state.burst_count
                             ),
                             related: vec![last_ref.clone()],
+                            attack: vec!["T1110".into(), "T1078".into()],
                         });
                         state.success_flagged = true;
                     }
@@ -339,8 +346,8 @@ impl Rule for LogonAfterFailedBurst {
 pub struct ExecFromTmp;
 
 impl Rule for ExecFromTmp {
-    fn id(&self) -> &'static str {
-        "exec_from_tmp"
+    fn id(&self) -> &str {
+        EXEC_FROM_TMP_ID
     }
 
     fn apply(&self, events: &mut [TimelineEvent]) {
@@ -357,10 +364,11 @@ impl Rule for ExecFromTmp {
                 continue;
             };
             event.flags.push(Flag {
-                rule: self.id(),
+                rule: EXEC_FROM_TMP_ID.into(),
                 severity: Severity::Medium,
                 reason: format!("Execution from a world-writable directory: {path}"),
                 related: Vec::new(),
+                attack: vec!["T1059.004".into()],
             });
         }
     }
@@ -587,6 +595,7 @@ mod tests {
 
         assert_eq!(events[0].flags.len(), 1);
         assert_eq!(events[0].flags[0].severity, Severity::High);
+        assert_eq!(events[0].flags[0].attack, ["T1070.001"]);
         assert_eq!(
             events[0].flags[0].reason,
             r"Security audit log cleared by CORP\admin"
@@ -651,6 +660,7 @@ mod tests {
                 Some(pat) => {
                     assert_eq!(events[idx].flags.len(), 1, "case {idx} should flag");
                     assert_eq!(events[idx].flags[0].severity, Severity::Medium);
+                    assert_eq!(events[idx].flags[0].attack, ["T1543.003", "T1569.002"]);
                     assert_eq!(
                         events[idx].flags[0].reason,
                         format!(
@@ -811,10 +821,12 @@ mod tests {
             .filter_map(|(i, e)| (!e.flags.is_empty()).then_some(i))
             .collect();
         assert_eq!(flagged, vec![4, 11]);
+        assert_eq!(events[4].flags[0].attack, ["T1110"]);
         assert_eq!(
             events[4].flags[0].reason,
             r"5 failed logons from 10.0.0.5 within 2m (last user: CORP\alice)"
         );
+        assert_eq!(events[11].flags[0].attack, ["T1110"]);
         assert_eq!(
             events[11].flags[0].reason,
             r"5 failed logons from 10.0.0.5 within 2m (last user: CORP\bob)"
@@ -886,6 +898,7 @@ mod tests {
         assert!(events[8].flags.is_empty());
         assert_eq!(events[9].flags.len(), 1);
         assert_eq!(events[9].flags[0].severity, Severity::High);
+        assert_eq!(events[9].flags[0].attack, ["T1110", "T1078"]);
         assert_eq!(
             events[9].flags[0].reason,
             r"Successful logon by CORP\alice from 10.0.0.5 after 7 failed attempts"
@@ -1015,16 +1028,19 @@ mod tests {
         ExecFromTmp.apply(&mut events);
 
         assert_eq!(events[0].flags.len(), 1);
+        assert_eq!(events[0].flags[0].attack, ["T1059.004"]);
         assert_eq!(
             events[0].flags[0].reason,
             "Execution from a world-writable directory: /tmp/x.sh"
         );
         assert_eq!(events[1].flags.len(), 1);
+        assert_eq!(events[1].flags[0].attack, ["T1059.004"]);
         assert_eq!(
             events[1].flags[0].reason,
             "Execution from a world-writable directory: /var/tmp/dropper"
         );
         assert_eq!(events[2].flags.len(), 1);
+        assert_eq!(events[2].flags[0].attack, ["T1059.004"]);
         assert_eq!(
             events[2].flags[0].reason,
             "Execution from a world-writable directory: /dev/shm/sub/payload"
@@ -1033,6 +1049,7 @@ mod tests {
         assert!(events[4].flags.is_empty());
         assert!(events[5].flags.is_empty());
         assert_eq!(events[6].flags.len(), 1);
+        assert_eq!(events[6].flags[0].attack, ["T1059.004"]);
         assert_eq!(
             events[6].flags[0].reason,
             "Execution from a world-writable directory: /tmp/x.sh"

@@ -22,7 +22,7 @@ const ERROR: Style = AnsiColor::Red.on_default().bold();
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
-        Command::Timeline(args) => run_timeline(args),
+        Command::Timeline(args) => run_timeline(*args),
         Command::Inspect(args) => run_inspect(args),
     };
     match result {
@@ -77,6 +77,7 @@ fn run_timeline(args: TimelineArgs) -> anyhow::Result<u8> {
         kinds: args.kind,
         exclude_kinds: args.exclude_kind,
         window: args.window,
+        rules_dir: args.rules,
         read: source::ReadOptions {
             host_fallback: args.host,
         },

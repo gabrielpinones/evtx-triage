@@ -666,6 +666,21 @@ fn every_jsonl_event_across_all_fixtures_matches_schema() {
 
             let reason = flag.get("reason").and_then(Value::as_str).unwrap_or("");
             assert!(!reason.is_empty(), "event {idx} flag {fidx} empty reason");
+
+            if let Some(attack) = flag.get("attack") {
+                let ids = attack
+                    .as_array()
+                    .unwrap_or_else(|| panic!("event {idx} flag {fidx} attack is not an array"));
+                assert!(
+                    !ids.is_empty(),
+                    "event {idx} flag {fidx} empty attack array must be omitted"
+                );
+                assert!(
+                    ids.iter()
+                        .all(|id| id.as_str().is_some_and(|s| !s.is_empty())),
+                    "event {idx} flag {fidx} attack entries must be non-empty strings"
+                );
+            }
         }
     }
 }

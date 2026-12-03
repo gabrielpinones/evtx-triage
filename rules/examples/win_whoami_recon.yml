@@ -1,0 +1,12 @@
+# Detects whoami user-discovery commands in Windows process creation events.
+id: win_whoami_recon
+title: whoami executed by {user} ({command_line})
+severity: low
+attack: [T1033]
+kinds: [process_create]
+all:
+  - field: source
+    equals: evtx
+  - field: command_line
+    regex: (?:^|[\s"\\/])whoami(?:\.exe)?(?:$|[\s"])
+    case_insensitive: true

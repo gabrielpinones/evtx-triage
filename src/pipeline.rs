@@ -11,7 +11,7 @@ use anyhow::Context;
 use jiff::{SignedDuration, Timestamp};
 
 use crate::cli::{OutputFormat, OutputProfile};
-use crate::detect::{self, DetectOptions};
+use crate::detect::{self, DetectOptions, Rule};
 use crate::model::{EventKind, Severity, TimelineEvent};
 use crate::output;
 use crate::output::table::severity_style;
@@ -37,6 +37,8 @@ pub struct TimelineOptions {
     pub exclude_kinds: Vec<EventKind>,
     /// Correlation window handed to the detection rules.
     pub window: SignedDuration,
+    /// Optional directory containing YAML detection rules.
+    pub rules_dir: Option<PathBuf>,
     pub read: ReadOptions,
 }
 
@@ -55,7 +57,7 @@ pub struct RunSummary {
     pub events_flagged: u64,
     pub events_hidden: u64,
     /// Flags on the written events, by severity and rule.
-    pub flag_counts: BTreeMap<(Severity, &'static str), u64>,
+    pub flag_counts: BTreeMap<(Severity, String), u64>,
 }
 
 impl RunSummary {
@@ -141,6 +143,7 @@ fn count(n: u64, singular: &str, plural: &str) -> String {
 /// Returns `Err` only when no input file could be read. Damaged records and
 /// unreadable files are counted in the summary instead.
 pub fn run_timeline(options: &TimelineOptions, out: &mut dyn Write) -> anyhow::Result<RunSummary> {
+    let rules = build_rules(options)?;
     let files = collect_files(&options.paths)?;
     let mut summary = RunSummary::default();
     let mut events = Vec::new();
@@ -181,7 +184,7 @@ pub fn run_timeline(options: &TimelineOptions, out: &mut dyn Write) -> anyhow::R
         );
     }
 
-    let (final_events, hidden) = process_events(events, options);
+    let (final_events, hidden) = process_events(events, options, &rules);
     match options.format {
         OutputFormat::Jsonl => output::write_jsonl(out, &final_events)?,
         OutputFormat::Csv => output::write_csv(out, &final_events)?,
@@ -194,7 +197,7 @@ pub fn run_timeline(options: &TimelineOptions, out: &mut dyn Write) -> anyhow::R
     for flag in final_events.iter().flat_map(|event| &event.flags) {
         *summary
             .flag_counts
-            .entry((flag.severity, flag.rule))
+            .entry((flag.severity, flag.rule.as_ref().to_owned()))
             .or_default() += 1;
     }
     Ok(summary)
@@ -273,17 +276,25 @@ fn is_triage_noisy(kind: EventKind) -> bool {
     )
 }
 
-fn process_events(
-    mut events: Vec<TimelineEvent>,
-    options: &TimelineOptions,
-) -> (Vec<TimelineEvent>, u64) {
-    events.sort_by(|a, b| a.sort_key().cmp(&b.sort_key()));
-
-    let rules = detect::default_rules(&DetectOptions {
+fn build_rules(options: &TimelineOptions) -> anyhow::Result<Vec<Box<dyn Rule>>> {
+    let mut rules = detect::default_rules(&DetectOptions {
         window: options.window,
         ..Default::default()
     });
-    detect::run(&mut events, &rules);
+    if let Some(dir) = &options.rules_dir {
+        rules.extend(detect::yaml::load_rules(dir)?);
+    }
+    Ok(rules)
+}
+
+fn process_events(
+    mut events: Vec<TimelineEvent>,
+    options: &TimelineOptions,
+    rules: &[Box<dyn Rule>],
+) -> (Vec<TimelineEvent>, u64) {
+    events.sort_by(|a, b| a.sort_key().cmp(&b.sort_key()));
+
+    detect::run(&mut events, rules);
 
     events.retain(|event| {
         options.from.is_none_or(|from| event.ts >= from)
@@ -326,7 +337,15 @@ mod tests {
     use crate::model::{EventKind, Flag, Severity, SourceKind, TimelineEvent};
     use crate::source::ReadOptions;
 
-    use super::{RunSummary, TimelineOptions, collect_files, process_events, run_timeline};
+    use super::{RunSummary, TimelineOptions, build_rules, collect_files, run_timeline};
+
+    fn process_events(
+        events: Vec<TimelineEvent>,
+        options: &TimelineOptions,
+    ) -> (Vec<TimelineEvent>, u64) {
+        let rules = build_rules(options).unwrap();
+        super::process_events(events, options, &rules)
+    }
 
     fn default_options() -> TimelineOptions {
         TimelineOptions {
@@ -340,6 +359,7 @@ mod tests {
             kinds: Vec::new(),
             exclude_kinds: Vec::new(),
             window: SignedDuration::from_mins(5),
+            rules_dir: None,
             read: ReadOptions::default(),
         }
     }
@@ -408,10 +428,11 @@ mod tests {
         let e1 = make_event(10, Some(1), Some(4624));
         let mut e2 = make_event(20, Some(2), Some(4625));
         e2.flags.push(Flag {
-            rule: "test",
+            rule: "test".into(),
             severity: Severity::Low,
             reason: "why".into(),
             related: vec![],
+            attack: vec![],
         });
 
         let mut opts = default_options();
@@ -426,25 +447,28 @@ mod tests {
     fn process_events_combines_all_filters() {
         let mut e1 = make_event(100, Some(1), Some(4624));
         e1.flags.push(Flag {
-            rule: "r",
+            rule: "r".into(),
             severity: Severity::Low,
             reason: "x".into(),
             related: vec![],
+            attack: vec![],
         });
         let e2 = make_event(150, Some(2), Some(4624));
         let mut e3 = make_event(150, Some(3), Some(4625));
         e3.flags.push(Flag {
-            rule: "r",
+            rule: "r".into(),
             severity: Severity::Low,
             reason: "x".into(),
             related: vec![],
+            attack: vec![],
         });
         let mut e4 = make_event(200, Some(4), Some(4624));
         e4.flags.push(Flag {
-            rule: "r",
+            rule: "r".into(),
             severity: Severity::Low,
             reason: "x".into(),
             related: vec![],
+            attack: vec![],
         });
 
         let mut opts = default_options();
@@ -549,10 +573,11 @@ mod tests {
 
     fn sample_flag() -> Flag {
         Flag {
-            rule: "test_rule",
+            rule: "test_rule".into(),
             severity: Severity::Medium,
             reason: "suspicious".into(),
             related: vec![],
+            attack: vec![],
         }
     }
 
@@ -669,6 +694,25 @@ mod tests {
             summary
                 .render()
                 .contains("1204 events hidden by the triage profile (--profile full shows them)\n")
+        );
+    }
+
+    #[test]
+    fn run_timeline_fails_on_bad_rules_dir_before_accessing_input() {
+        let dir = TempDir::new().unwrap();
+        let missing_rules = dir.path().join("missing-rules-dir");
+        let missing_input = dir.path().join("missing-input.evtx");
+
+        let mut opts = default_options();
+        opts.paths = vec![missing_input];
+        opts.rules_dir = Some(missing_rules);
+
+        let mut out = Vec::new();
+        let err = run_timeline(&opts, &mut out).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("missing-rules-dir"),
+            "rules load should fail before reading input, got: {msg}"
         );
     }
 }

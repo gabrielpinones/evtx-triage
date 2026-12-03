@@ -1204,3 +1204,65 @@ fn triage_hidden_stderr_line_matches_contract() {
         "should not print hidden line when 0 events are hidden:\n{stderr}"
     );
 }
+
+#[test]
+fn timeline_rules_missing_dir_exits_one_naming_it_before_reading_input() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let missing_dir = tmp.path().join("missing-rules-dir");
+    let missing_input = tmp.path().join("never-read.evtx");
+
+    let out = run_cli_paths([
+        "timeline".as_ref(),
+        "--rules".as_ref(),
+        missing_dir.as_os_str(),
+        missing_input.as_os_str(),
+    ]);
+    let stderr = assert_fatal_error(&out, "missing --rules dir");
+    assert!(
+        stderr.contains("missing-rules-dir"),
+        "stderr should name the missing rules dir, got:\n{stderr}"
+    );
+    assert!(
+        !stderr.contains("never-read.evtx"),
+        "rules error must happen before accessing input, got:\n{stderr}"
+    );
+
+    let file_path = tmp.path().join("not-a-dir.yml");
+    fs::write(&file_path, "id: test\n").expect("write dummy rule file");
+    let valid = fixture("format/Security_short_selected.evtx");
+    let file_out = run_cli_paths([
+        "timeline".as_ref(),
+        "--rules".as_ref(),
+        file_path.as_os_str(),
+        valid.as_os_str(),
+    ]);
+    let file_stderr = assert_fatal_error(&file_out, "non-dir --rules path");
+    assert!(
+        file_stderr.contains("not-a-dir.yml"),
+        "stderr should name the rules path, got:\n{file_stderr}"
+    );
+}
+
+#[test]
+fn timeline_rules_empty_dir_runs_normally() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let valid = fixture("format/Security_short_selected.evtx");
+
+    let baseline = run_cli_paths(["timeline".as_ref(), "--quiet".as_ref(), valid.as_os_str()]);
+    assert_eq!(baseline.status.code(), Some(0));
+
+    let with_rules = run_cli_paths([
+        "timeline".as_ref(),
+        "--quiet".as_ref(),
+        "--rules".as_ref(),
+        tmp.path().as_os_str(),
+        valid.as_os_str(),
+    ]);
+    assert_eq!(
+        with_rules.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr_str(&with_rules)
+    );
+    assert_eq!(with_rules.stdout, baseline.stdout);
+}

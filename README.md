@@ -1,6 +1,6 @@
 # evtx-triage
 
-A Rust CLI that reads Windows event logs (`.evtx`) offline and produces a timeline for triage, with a few suspicion flags. It also reads journald exports and Linux `audit.log` files.
+A Rust CLI that reads Windows event logs (`.evtx`) offline and produces a timeline for triage, with suspicion flags mapped to MITRE ATT&CK. It also reads journald exports and Linux `audit.log` files.
 
 [Hayabusa](https://github.com/Yamato-Security/hayabusa) and [Chainsaw](https://github.com/WithSecureLabs/chainsaw) do this better: they ship thousands of Sigma rules, cover far more event types and have years of use in real incidents. For a real case, use one of them. This project exists to understand the EVTX format from the inside and to leave that knowledge in code you can read in an afternoon. The section [What is inside an .evtx file](#what-is-inside-an-evtx-file) sums up what I learned.
 
@@ -23,6 +23,7 @@ evtx-triage timeline ./winevt/Logs --flagged-only
 evtx-triage timeline ./logs --format csv -o timeline.csv
 evtx-triage timeline ./logs --from 2024-05-01T00:00:00Z --to 2024-05-02T00:00:00Z
 evtx-triage timeline audit.log --host web01
+evtx-triage timeline ./logs --rules ./my-rules
 evtx-triage inspect Security.evtx
 ```
 
@@ -94,30 +95,71 @@ Sysmon image loads, file creations and registry changes run to millions on a rea
 
 ## Suspicion flags
 
-These are simple heuristics and they give false positives. They help decide where to look first.
+These are simple heuristics and they give false positives. They help decide where to look first. Each flag carries the ATT&CK techniques it points to.
 
-| Rule | Severity | Fires when |
-|---|---|---|
-| `remote_logon_then_service` | high | A service is installed (7045) up to 5 minutes after a network logon (4624 type 3) on the same host. This is the trace PsExec leaves. |
-| `encoded_powershell` | high | A command line carries `-EncodedCommand` or any of its abbreviations and the argument decodes to text. The flag includes the decoded command. |
-| `encoded_powershell` | medium | A script or command calls `FromBase64String`. |
-| `log_cleared` | high | Someone cleared the Security log (1102) or another event log (104). |
-| `service_suspicious_path` | medium | A new service runs from `Temp`, `ADMIN$` or a UNC path, runs a command interpreter (`cmd`, PowerShell) or `rundll32` and the like, or has an image path with no directory. |
-| `failed_logon_burst` | medium | Five failed logons on one host from the same origin inside the window. |
-| `logon_after_failed_burst` | high | A successful logon from that same origin after the burst. |
-| `exec_from_tmp` | medium | On Linux, something runs from `/tmp`, `/var/tmp` or `/dev/shm`. |
+| Rule | Severity | ATT&CK | Fires when |
+|---|---|---|---|
+| `remote_logon_then_service` | high | T1021.002, T1569.002 | A service is installed (4697) by the same logon session as a network logon (4624 type 3), matched by logon id; or, without a logon id, a service is installed (7045) up to the window after a network logon on the same host. This is the trace PsExec leaves. |
+| `encoded_powershell` | high | T1059.001, T1027 | A command line carries `-EncodedCommand` or any of its abbreviations and the argument decodes to text. The flag includes the decoded command. Command lines of PowerShell pipeline and engine events and of WMI consumers are checked too. |
+| `encoded_powershell` | medium | T1059.001, T1027 | A script or command calls `FromBase64String`. |
+| `log_cleared` | high | T1070.001 | Someone cleared the Security log (1102) or another event log (104). |
+| `service_suspicious_path` | medium | T1543.003, T1569.002 | A new service runs from `Temp`, `ADMIN$` or a UNC path, runs a command interpreter (`cmd`, PowerShell) or `rundll32` and the like, or has an image path with no directory. |
+| `failed_logon_burst` | medium | T1110 | Five failed logons on one host from the same origin inside the window. |
+| `logon_after_failed_burst` | high | T1078, T1110 | A successful logon from that same origin after the burst. |
+| `password_spray` | medium, high | T1110.003 | Failed logons or Kerberos and NTLM failures for five different accounts from one origin inside the window. High, and the success flagged too, when a logon from that origin then succeeds. |
+| `kerberoasting` | high | T1558.003 | One account requests RC4 service tickets (4769) for five different services inside the window. Machine accounts and `krbtgt` are left out. |
+| `user_added_to_admins` | high, medium | T1098, T1136.001 | An account is added to Administrators, Domain Admins, Schema Admins or Enterprise Admins (high), or to Account Operators, Backup Operators or Remote Desktop Users (medium). The reason says so when the same account was created inside the window before. |
+| `rdp_from_public_ip` | medium | T1021.001, T1133 | An RDP logon or connection comes from a public IP address. |
+| `rdp_tunnel` | high | T1572, T1021.001 | An RDP logon or connection comes from a loopback address, the trace of a tunnel such as plink or ngrok forwarding port 3389. |
+| `task_created_and_deleted` | medium | T1053.005, T1070 | A scheduled task is deleted (4699) inside the window after it was created (4698). |
+| `lsass_access` | high | T1003.001 | A process opens `lsass.exe` with memory read access (Sysmon 10), leaving out Windows components that do it for their own work by their full path, or a command line dumps it with `comsvcs.dll MiniDump` or `procdump`. |
+| `remote_thread` | high, medium | T1055 | A process creates a thread in another one (Sysmon 8). High when the target is `lsass.exe` or the source runs from a user-writable directory. |
+| `lolbin_download` | medium | T1105, T1140, T1197, T1218.005, T1218.010, T1218.011 | `certutil`, `bitsadmin`, `mshta`, `regsvr32`, `rundll32` or `desktopimgdownldr` is used to fetch or decode a payload. Only the techniques of the matching program are attached. |
+| `office_spawns_shell` | high, medium | T1204.002, T1566.001 (T1189, T1204 for browsers) | An Office program or PDF reader (high) or a browser (medium) starts a shell or script host. |
+| `defender_disabled` | high | T1562.001 | Defender real-time protection is turned off (5001), a command line or script calls `Set-MpPreference` to disable a protection or `Add-MpPreference` to add an exclusion, or a registry write (Sysmon 13) disables Defender. |
+| `defender_detection` | medium, low | T1204 | Defender detected malware (1116, medium) or acted on it (1117, low). |
+| `wmi_persistence` | high, medium | T1546.003 | A WMI event filter, consumer or binding is created (Sysmon 19 to 21, WMI-Activity 5861). High when the consumer runs a command or a script. |
+| `bits_remote_download` | medium | T1197 | A BITS job starts a download over HTTP or HTTPS from a host that is not a known Windows, OneDrive or Chrome update source (`microsoft.com`, `windowsupdate.com`, `gvt1.com` and a few exact hosts). File hosting services such as `storage.googleapis.com` stay flagged. |
+| `exec_from_tmp` | medium | T1059.004 | On Linux, something runs from `/tmp`, `/var/tmp` or `/dev/shm`. |
 
-`--window` changes the correlation window. The rules see the whole timeline before `--from`, `--to` and `--event-id` are applied, so a filter cannot hide the event another one correlates with.
+`--window` changes the correlation window (5 minutes by default). The rules see the whole timeline before `--from`, `--to` and `--event-id` are applied, so a filter cannot hide the event another one correlates with.
+
+## Rules in YAML
+
+`--rules <DIR>` adds rules of your own, read from the `*.yml` and `*.yaml` files of a directory (not its subdirectories). A rule looks at one event at a time: no correlation, and this is not Sigma. A file holds one rule or a list of them.
+
+```yaml
+# whoami run as SYSTEM
+id: whoami_as_system
+title: whoami run by {user}
+severity: medium
+attack: [T1033]
+kinds: [process_create]
+all:
+  - field: command_line
+    contains: whoami
+  - field: user
+    equals: NT AUTHORITY\SYSTEM
+    case_insensitive: true
+```
+
+- `id`: `[a-z0-9_]+`, unique among the loaded rules and the built-in ones.
+- `title`: the reason of the flag. `{field}` is replaced by the value of that field in the event, cut to 200 characters, or by `-` when the event lacks it.
+- `severity`: `low`, `medium` or `high`. `attack`: optional technique ids. `kinds`: optional event kinds from the [Events](#events) table; without it, every kind.
+- `all` (every condition must hold) and `any` (at least one), one or both.
+- A condition names a `field` and one operator, `equals`, `contains`, `starts_with`, `ends_with` or `regex`, with `case_insensitive: true` when needed. Fields are the common ones of the JSONL output (`host`, `user`, `src_ip`, `process`, `parent_process`, `command_line`, `target`, `channel`, `provider`, `summary`, `logon_id`, `event_id`, `logon_type`, `pid`, `ppid`, `source`, `kind`) and `details.<key>`. Numbers compare by their decimal text. A missing field makes the condition false.
+
+Any error stops the run with exit status 1 and names the file, line and column: an unknown key, field, kind or operator, a bad regex, a duplicate id. A directory holds at most 1000 rules and a file at most 1 MiB; the YAML parser limits nesting depth and alias expansion, and each regex has a compiled size limit. `rules/examples/` has three working rules.
 
 ## Output formats
 
-JSONL is the lossless format: one object per event with `ts`, `host`, `source`, `channel`, `provider`, `event_id`, `record_id`, `kind`, `summary`, the common fields that apply (`user`, `src_ip`, `logon_type`, `logon_id`, `process`, `pid`, `parent_process`, `ppid`, `command_line`, `target`), a `details` map with whatever is specific to that event, the `flags` list, and `file`, the path of the log the event came from.
+JSONL is the lossless format: one object per event with `ts`, `host`, `source`, `channel`, `provider`, `event_id`, `record_id`, `kind`, `summary`, the common fields that apply (`user`, `src_ip`, `logon_type`, `logon_id`, `process`, `pid`, `parent_process`, `ppid`, `command_line`, `target`), a `details` map with whatever is specific to that event, the `flags` list (each with `rule`, `severity`, `reason`, `attack` and the `related` events it correlates with), and `file`, the path of the log the event came from.
 
 ```
 evtx-triage timeline ./logs | jq -r 'select(.flags | length > 0) | [.ts, .host, .summary] | @tsv'
 ```
 
-CSV has one column per field, with `details` as JSON in one cell and the flags in two columns: `flags` (the rule ids) and `flag_reasons`. The content of a log is written by whoever generated the events, the attacker included, and a CSV ends up open in a spreadsheet. So text cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading apostrophe, which keeps them from running as a formula. For the same reason the table replaces control characters before printing: an escape sequence inside a command line never reaches the terminal.
+CSV has one column per field, with `details` as JSON in one cell and the flags in three columns: `flags` (the rule ids), `flag_reasons` and `attack`. The content of a log is written by whoever generated the events, the attacker included, and a CSV ends up open in a spreadsheet. So text cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading apostrophe, which keeps them from running as a formula. For the same reason the table replaces control characters before printing: an escape sequence inside a command line never reaches the terminal.
 
 ## inspect
 
@@ -154,10 +196,11 @@ What a summary of the format leaves out, and what showed up when testing against
 
 ## Limits
 
-- About fifty Windows event types. No Sigma engine, no live analysis, no memory or disk forensics.
+- About fifty Windows event types and twenty-one built-in rules. No Sigma engine, no live analysis, no memory or disk forensics.
 - 4647, 4697, 4728 and 4756 do not appear in any of the public samples used; their extractors are tested with records built from the documented schema. The same holds for PowerShell 4103, 400 and 600, WMI-Activity 5861, Defender 5001 and the LocalSessionManager events.
 - Some fields are logged as references to the provider's message table (`%%1843`, `%%809` in Defender). They are kept as logged, because resolving them needs the message DLLs of a Windows host.
 - Binary XML is decoded by the [`evtx`](https://github.com/omerbenamram/evtx) crate. The hand-written parser stops at the record framing.
+- The thresholds of `password_spray` and `kerberoasting` (five accounts, five services) are fixed. Defender 5001, `Set-MpPreference`, Defender registry tampering and WMI-Activity 5861 do not appear in the fixtures, so those parts of `defender_disabled` and `wmi_persistence` are tested with hand-built events.
 - `remote_logon_then_service` is tested with hand-built events. Among the 278 public samples used, there is no pair of Security and System logs from the same host and time where it could be seen firing.
 - The Linux fixtures are synthetic. The journald reader was also checked against a real export of 20000 entries; the auditd reader has not been run on a real log.
 - The selected events are sorted in memory.
@@ -169,7 +212,7 @@ What a summary of the format leaves out, and what showed up when testing against
 cargo test
 ```
 
-The tests read real samples from `tests/fixtures/`: seven logs from [EVTX-ATTACK-SAMPLES](https://github.com/sbousseaden/EVTX-ATTACK-SAMPLES) (GPL-3.0) and three from the `evtx` crate's samples (Apache-2.0), unmodified. `tests/fixtures/SOURCES.md` lists the origin, commit and SHA-256 of each one. They are not part of the package or of the published binaries.
+The tests read real samples from `tests/fixtures/`: 23 logs from [EVTX-ATTACK-SAMPLES](https://github.com/sbousseaden/EVTX-ATTACK-SAMPLES) (GPL-3.0) and three from the `evtx` crate's samples (Apache-2.0), unmodified. `tests/fixtures/SOURCES.md` lists the origin, commit and SHA-256 of each one. They are not part of the package or of the published binaries.
 
 Over the full EVTX-ATTACK-SAMPLES set (278 files, 37364 records) the timeline comes out in 0.4 s on the development machine. A pass of 1200 runs on mutated inputs (flipped bits, truncation, zeroed ranges) ended with no panic.
 

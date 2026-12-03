@@ -42,10 +42,11 @@ mod tests {
         e1.command_line = Some("wevtutil cl Security".into());
         e1.details.insert("key".into(), json!("val"));
         e1.flags.push(Flag {
-            rule: "log_cleared",
+            rule: "log_cleared".into(),
             severity: Severity::High,
             reason: "audit log cleared".into(),
             related: vec![],
+            attack: vec!["T1070.001".into()],
         });
 
         let e2 = TimelineEvent::new(
@@ -73,6 +74,7 @@ mod tests {
         assert_eq!(v1["command_line"], "wevtutil cl Security");
         assert_eq!(v1["details"]["key"], "val");
         assert_eq!(v1["flags"][0]["rule"], "log_cleared");
+        assert_eq!(v1["flags"][0]["attack"], serde_json::json!(["T1070.001"]));
 
         let v2: serde_json::Value = serde_json::from_str(lines[1]).unwrap();
         assert_eq!(v2["host"], "host2");

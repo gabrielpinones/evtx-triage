@@ -69,12 +69,17 @@ pub fn write(out: &mut dyn Write, events: &[TimelineEvent]) -> anyhow::Result<()
         )?;
         for flag in &event.flags {
             let color = severity_style(flag.severity);
+            let label = if flag.attack.is_empty() {
+                printable(&flag.rule)
+            } else {
+                let ids: Vec<String> = flag.attack.iter().map(|id| printable(id)).collect();
+                format!("{} [{}]", printable(&flag.rule), ids.join(", "))
+            };
             writeln!(
                 out,
-                "{:19}  {color}! {:<6} {}{color:#}: {}",
+                "{:19}  {color}! {:<6} {label}{color:#}: {}",
                 "",
                 flag.severity.as_str(),
-                flag.rule,
                 printable(&flag.reason)
             )?;
         }
@@ -127,10 +132,11 @@ mod tests {
     fn one_line_per_event_and_one_per_flag() {
         let mut flagged = event("Service \"x\" installed: cmd.exe /c evil");
         flagged.flags.push(Flag {
-            rule: "service_suspicious_path",
+            rule: "service_suspicious_path".into(),
             severity: Severity::Medium,
             reason: "runs from cmd.exe /c".into(),
             related: vec![],
+            attack: vec![],
         });
         let text = render(&[event("Service \"ok\" installed"), flagged]);
         let lines: Vec<&str> = text.lines().collect();
@@ -145,14 +151,46 @@ mod tests {
     }
 
     #[test]
+    fn flag_line_shows_attack_ids_only_when_non_empty() {
+        let mut ev = event("Cleared");
+        ev.flags.push(Flag {
+            rule: "log_cleared".into(),
+            severity: Severity::High,
+            reason: r"Event log System cleared by CORP\admin".into(),
+            related: vec![],
+            attack: vec!["T1070.001".into()],
+        });
+        ev.flags.push(Flag {
+            rule: "remote_logon_then_service".into(),
+            severity: Severity::High,
+            reason: "correlated".into(),
+            related: vec![],
+            attack: vec!["T1021.002".into(), "T1569.002".into()],
+        });
+        let text = render(&[ev]);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 4);
+        assert!(
+            lines[2].contains(
+                r"! high   log_cleared [T1070.001]: Event log System cleared by CORP\admin"
+            )
+        );
+        assert!(
+            lines[3]
+                .contains("! high   remote_logon_then_service [T1021.002, T1569.002]: correlated")
+        );
+    }
+
+    #[test]
     fn control_characters_from_logs_never_reach_the_terminal() {
         let mut hostile = event("cmd \u{1b}[2J\u{1b}[1;1H cleared \u{7} \u{9b}31m");
         hostile.host = "H\u{1b}[31m".into();
         hostile.flags.push(Flag {
-            rule: "r",
+            rule: "r".into(),
             severity: Severity::High,
             reason: "why\u{1b}]0;title\u{7}".into(),
             related: vec![],
+            attack: vec![],
         });
 
         let mut raw = Vec::new();

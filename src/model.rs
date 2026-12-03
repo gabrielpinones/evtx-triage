@@ -1,5 +1,6 @@
 //! Normalized timeline model shared by every source, detection rule and writer.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
@@ -221,13 +222,16 @@ pub struct EventRef {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Flag {
     /// Stable rule id, for example `encoded_powershell`.
-    pub rule: &'static str,
+    pub rule: Cow<'static, str>,
     pub severity: Severity,
     /// Why the rule fired, written for an analyst.
     pub reason: String,
     /// Earlier events the rule correlated with.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub related: Vec<EventRef>,
+    /// MITRE ATT&CK technique ids, for example `T1059.001`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub attack: Vec<Cow<'static, str>>,
 }
 
 /// One row of the timeline.
@@ -372,10 +376,11 @@ mod tests {
             "a.evtx",
         );
         event.flags.push(Flag {
-            rule: "remote_logon_then_service",
+            rule: "remote_logon_then_service".into(),
             severity: Severity::High,
             reason: "test".into(),
             related: vec![],
+            attack: vec![],
         });
         let json = serde_json::to_value(&event).unwrap();
         assert_eq!(json["source"], "evtx");
@@ -383,7 +388,18 @@ mod tests {
         assert_eq!(json["flags"][0]["severity"], "high");
         assert_eq!(json["ts"], "1970-01-01T00:00:00.000000Z");
         assert!(json.get("user").is_none(), "absent fields are omitted");
+        assert!(
+            json["flags"][0].get("attack").is_none(),
+            "empty attack ids are omitted"
+        );
         assert!(json["details"].is_object());
+
+        event.flags[0].attack = vec!["T1021.002".into(), "T1569.002".into()];
+        let json_with_attack = serde_json::to_value(&event).unwrap();
+        assert_eq!(
+            json_with_attack["flags"][0]["attack"],
+            serde_json::json!(["T1021.002", "T1569.002"])
+        );
     }
 
     #[test]

@@ -42,7 +42,7 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Build a timeline from .evtx, journald JSON or auditd logs
-    Timeline(TimelineArgs),
+    Timeline(Box<TimelineArgs>),
     /// Parse the EVTX file and chunk headers by hand and report anomalies
     Inspect(InspectArgs),
 }
@@ -111,6 +111,10 @@ pub struct TimelineArgs {
     /// Correlation window for detection rules, for example 5m or 90s
     #[arg(long, default_value = "5m")]
     pub window: SignedDuration,
+
+    /// Directory containing YAML detection rules (*.yml, *.yaml)
+    #[arg(long, value_name = "DIR")]
+    pub rules: Option<PathBuf>,
 
     /// Host name for logs that do not record one
     #[arg(long)]
@@ -207,5 +211,14 @@ mod tests {
             [EventKind::ProcessCreate, EventKind::NetworkConnect]
         );
         assert_eq!(args.exclude_kind, [EventKind::Logoff, EventKind::ImageLoad]);
+    }
+
+    #[test]
+    fn parses_rules_directory() {
+        let cli = Cli::parse_from(["evtx-triage", "timeline", "a.evtx", "--rules", "rules/"]);
+        let Command::Timeline(args) = cli.command else {
+            panic!("expected timeline");
+        };
+        assert_eq!(args.rules, Some(PathBuf::from("rules/")));
     }
 }

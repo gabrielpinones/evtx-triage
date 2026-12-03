@@ -1,0 +1,17 @@
+# Detects Windows command or PowerShell interpreters running at System integrity level.
+id: win_system_shell
+title: System-integrity shell {process} spawned by {parent_process}
+severity: medium
+attack: [T1059.001, T1059.003]
+kinds: [process_create]
+all:
+  - field: details.integrity_level
+    equals: System
+    case_insensitive: true
+any:
+  - field: process
+    ends_with: \cmd.exe
+    case_insensitive: true
+  - field: process
+    ends_with: \powershell.exe
+    case_insensitive: true
