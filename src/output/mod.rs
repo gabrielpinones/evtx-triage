@@ -1,8 +1,11 @@
 //! Timeline writers.
 
+mod bodyfile;
 mod csv;
+mod html;
 mod jsonl;
 pub mod table;
+mod timesketch;
 
 use std::io::Write;
 
@@ -24,4 +27,19 @@ pub fn write_table(out: &mut dyn Write, events: &[TimelineEvent]) -> anyhow::Res
 /// Writes a header row and one CSV row per event.
 pub fn write_csv(out: &mut dyn Write, events: &[TimelineEvent]) -> anyhow::Result<()> {
     csv::write(out, events)
+}
+
+/// Writes one JSON object per line formatted for Timesketch import.
+pub fn write_timesketch(out: &mut dyn Write, events: &[TimelineEvent]) -> anyhow::Result<()> {
+    timesketch::write(out, events)
+}
+
+/// Writes one mactime body file line per event.
+pub fn write_bodyfile(out: &mut dyn Write, events: &[TimelineEvent]) -> anyhow::Result<()> {
+    bodyfile::write(out, events)
+}
+
+/// Writes a self-contained HTML report.
+pub fn write_html(out: &mut dyn Write, events: &[TimelineEvent]) -> anyhow::Result<()> {
+    html::write(out, events)
 }

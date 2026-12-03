@@ -127,20 +127,19 @@ fn baseline_event_count(path: &std::path::Path) -> usize {
     count
 }
 
-/// Extracts `--flag` names for every `#[arg(...)]` option in `TimelineArgs`
+/// Extracts `--flag` names for every `#[arg(...)]` option in `struct_name`
 /// from `src/cli.rs` so new options cannot be omitted from help untested.
-fn timeline_option_flags_from_source() -> Vec<String> {
+fn struct_option_flags_from_source(struct_name: &str) -> Vec<String> {
     let cli_rs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/cli.rs");
     let src = fs::read_to_string(&cli_rs).expect("read src/cli.rs");
 
+    let needle = format!("pub struct {struct_name}");
     let start = src
-        .find("pub struct TimelineArgs")
-        .expect("TimelineArgs struct exists in src/cli.rs");
+        .find(&needle)
+        .unwrap_or_else(|| panic!("{struct_name} struct exists in src/cli.rs"));
     let body = &src[start..];
-    let open = body.find('{').expect("TimelineArgs opening brace");
-    let close = body[open..]
-        .find("\n}")
-        .expect("TimelineArgs closing brace");
+    let open = body.find('{').expect("struct opening brace");
+    let close = body[open..].find("\n}").expect("struct closing brace");
     let fields_block = &body[open + 1..open + close];
 
     let mut flags = Vec::new();
@@ -174,6 +173,12 @@ fn timeline_option_flags_from_source() -> Vec<String> {
     flags
 }
 
+fn timeline_option_flags_from_source() -> Vec<String> {
+    let mut flags = struct_option_flags_from_source("SelectArgs");
+    flags.extend(struct_option_flags_from_source("TimelineArgs"));
+    flags
+}
+
 // ---------------------------------------------------------------------------
 // Help and version
 // ---------------------------------------------------------------------------
@@ -184,8 +189,9 @@ fn top_level_help_exits_zero_and_lists_subcommands_examples_and_exit_status() {
     assert_eq!(long.status.code(), Some(0), "status: {:?}", long.status);
     assert!(long.stderr.is_empty(), "stderr: {}", stderr_str(&long));
     let text = stdout_str(&long);
-    assert!(text.contains("timeline"), "missing timeline in:\n{text}");
-    assert!(text.contains("inspect"), "missing inspect in:\n{text}");
+    for cmd in ["timeline", "stats", "sessions", "inspect"] {
+        assert!(text.contains(cmd), "missing {cmd} in:\n{text}");
+    }
     assert!(text.contains("Examples:"), "missing Examples: in:\n{text}");
     assert!(
         text.contains("Exit status:"),
@@ -197,7 +203,10 @@ fn top_level_help_exits_zero_and_lists_subcommands_examples_and_exit_status() {
     assert!(short.stderr.is_empty(), "stderr: {}", stderr_str(&short));
     let short_text = stdout_str(&short);
     assert!(
-        short_text.contains("timeline") && short_text.contains("inspect"),
+        short_text.contains("timeline")
+            && short_text.contains("stats")
+            && short_text.contains("sessions")
+            && short_text.contains("inspect"),
         "short help missing subcommands:\n{short_text}"
     );
 }
@@ -212,16 +221,16 @@ fn timeline_help_lists_every_struct_option_format_values_and_window_default() {
     let options = timeline_option_flags_from_source();
     assert!(
         options.len() >= 9,
-        "expected at least 9 options in TimelineArgs, got {options:?}"
+        "expected at least 9 options in SelectArgs + TimelineArgs, got {options:?}"
     );
     for opt in &options {
         assert!(
             help.contains(opt.as_str()),
-            "option {opt} from TimelineArgs missing from `timeline --help`:\n{help}"
+            "option {opt} from SelectArgs/TimelineArgs missing from `timeline --help`:\n{help}"
         );
     }
 
-    for fmt in ["table", "jsonl", "csv"] {
+    for fmt in ["table", "jsonl", "csv", "timesketch", "bodyfile", "html"] {
         assert!(
             help.contains(fmt),
             "format value {fmt} missing from `timeline --help`:\n{help}"
@@ -236,6 +245,43 @@ fn timeline_help_lists_every_struct_option_format_values_and_window_default() {
             help.contains(profile),
             "profile token {profile} missing from `timeline --help`:\n{help}"
         );
+    }
+}
+
+#[test]
+fn stats_and_sessions_help_list_every_option() {
+    for (subcmd, struct_name, extra_tokens) in [
+        (
+            "stats",
+            "StatsArgs",
+            vec!["--json", "--top", "[default: 20]"],
+        ),
+        ("sessions", "SessionsArgs", vec!["--json"]),
+    ] {
+        let output = run_cli(&[subcmd, "--help"]);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{subcmd} --help: {:?}",
+            output.status
+        );
+        assert!(output.stderr.is_empty(), "stderr: {}", stderr_str(&output));
+        let help = stdout_str(&output);
+
+        let mut options = struct_option_flags_from_source("SelectArgs");
+        options.extend(struct_option_flags_from_source(struct_name));
+        for opt in &options {
+            assert!(
+                help.contains(opt.as_str()),
+                "option {opt} missing from `{subcmd} --help`:\n{help}"
+            );
+        }
+        for token in extra_tokens {
+            assert!(
+                help.contains(token),
+                "token {token} missing from `{subcmd} --help`:\n{help}"
+            );
+        }
     }
 }
 
@@ -353,7 +399,7 @@ fn inspect_without_file_or_with_two_files_is_a_usage_error() {
 fn invalid_format_lists_possible_values() {
     let output = run_cli(&["timeline", "--format", "xml", "a.evtx"]);
     let stderr = assert_usage_error(&output, "--format xml");
-    for allowed in ["table", "jsonl", "csv"] {
+    for allowed in ["table", "jsonl", "csv", "timesketch", "bodyfile", "html"] {
         assert!(
             stderr.contains(allowed),
             "expected {allowed} in possible values message, got:\n{stderr}"
@@ -455,7 +501,7 @@ fn window_accepts_duration_forms() {
         let CliCommand::Timeline(args) = cli.command else {
             panic!("expected timeline command");
         };
-        assert_eq!(args.window, expected, "--window {raw}");
+        assert_eq!(args.select.window, expected, "--window {raw}");
     }
 
     let sample = fixture("format/Security_short_selected.evtx");
@@ -488,7 +534,7 @@ fn from_accepts_utc_fractional_and_offset_timestamps() {
         let CliCommand::Timeline(args) = cli.command else {
             panic!("expected timeline command");
         };
-        assert_eq!(args.from, Some(expected), "--from {raw}");
+        assert_eq!(args.select.from, Some(expected), "--from {raw}");
     }
 
     // Events in Security_short_selected.evtx are at 2016-06-29T15:24:36.686000Z.
@@ -536,8 +582,8 @@ fn event_id_comma_and_repeated_flags_give_same_list() {
     let CliCommand::Timeline(b) = repeated.command else {
         panic!("expected timeline");
     };
-    assert_eq!(a.event_id, vec![4624, 7045]);
-    assert_eq!(a.event_id, b.event_id);
+    assert_eq!(a.select.event_id, vec![4624, 7045]);
+    assert_eq!(a.select.event_id, b.select.event_id);
 }
 
 #[test]
@@ -612,10 +658,10 @@ fn options_may_precede_or_follow_paths() {
     let CliCommand::Timeline(b) = after.command else {
         panic!("expected timeline");
     };
-    assert_eq!(a.paths, b.paths);
+    assert_eq!(a.select.paths, b.select.paths);
     assert_eq!(a.format, b.format);
-    assert_eq!(a.flagged_only, b.flagged_only);
-    assert_eq!(a.host, b.host);
+    assert_eq!(a.select.flagged_only, b.select.flagged_only);
+    assert_eq!(a.select.host, b.select.host);
 
     let sample = fixture("format/Security_short_selected.evtx");
     let out_before = run_cli_paths([
@@ -646,7 +692,7 @@ fn path_beginning_with_dash_works_after_double_dash() {
     let CliCommand::Timeline(args) = parsed.command else {
         panic!("expected timeline");
     };
-    assert_eq!(args.paths, vec![PathBuf::from("-weird.evtx")]);
+    assert_eq!(args.select.paths, vec![PathBuf::from("-weird.evtx")]);
 
     let dir = tempfile::tempdir().unwrap();
     let sample = fixture("format/Security_short_selected.evtx");
@@ -1132,12 +1178,12 @@ fn profile_kind_and_exclude_kind_cli_parsing_and_filtering() {
     let CliCommand::Timeline(args) = cli.command else {
         panic!("expected timeline");
     };
-    assert_eq!(args.profile, OutputProfile::Full);
+    assert_eq!(args.select.profile, OutputProfile::Full);
     assert_eq!(
-        args.kind,
+        args.select.kind,
         [EventKind::LogonSuccess, EventKind::ProcessCreate]
     );
-    assert_eq!(args.exclude_kind, [EventKind::Logoff]);
+    assert_eq!(args.select.exclude_kind, [EventKind::Logoff]);
 
     let sample = fixture("attack-samples/4624 LT3 AnonymousLogon Localhost - JuicyPotato.evtx");
     let full = run_cli_paths([
@@ -1265,4 +1311,94 @@ fn timeline_rules_empty_dir_runs_normally() {
         stderr_str(&with_rules)
     );
     assert_eq!(with_rules.stdout, baseline.stdout);
+}
+
+#[test]
+fn timeline_new_formats_exit_zero_on_fixture() {
+    let sample = fixture("format/Security_short_selected.evtx");
+    let expected = baseline_event_count(&sample);
+    let expected_summary = if expected == 1 {
+        "1 event from 1 file".to_owned()
+    } else {
+        format!("{expected} events from 1 file")
+    };
+
+    for format in ["timesketch", "bodyfile", "html"] {
+        let output = run_cli_paths([
+            "timeline".as_ref(),
+            "--format".as_ref(),
+            format.as_ref(),
+            sample.as_os_str(),
+        ]);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "--format {format} failed: {}",
+            stderr_str(&output)
+        );
+        let stderr = stderr_str(&output);
+        assert!(
+            stderr.contains(&expected_summary),
+            "--format {format} missing summary on stderr:\n{stderr}"
+        );
+    }
+}
+
+#[test]
+fn stats_and_sessions_run_on_fixture_print_summary_and_quiet_hides_it() {
+    let sample = fixture("format/Security_short_selected.evtx");
+    let expected = baseline_event_count(&sample);
+    let expected_summary = if expected == 1 {
+        "1 event from 1 file".to_owned()
+    } else {
+        format!("{expected} events from 1 file")
+    };
+
+    for subcmd in ["stats", "sessions"] {
+        let output = run_cli_paths([subcmd.as_ref(), sample.as_os_str()]);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{subcmd} failed: {}",
+            stderr_str(&output)
+        );
+        let stderr = stderr_str(&output);
+        assert!(
+            stderr.contains(&expected_summary),
+            "{subcmd} missing summary on stderr:\n{stderr}"
+        );
+
+        let quiet = run_cli_paths([subcmd.as_ref(), "--quiet".as_ref(), sample.as_os_str()]);
+        assert_eq!(quiet.status.code(), Some(0));
+        assert!(
+            quiet.stderr.is_empty(),
+            "{subcmd} --quiet expected empty stderr, got: {}",
+            stderr_str(&quiet)
+        );
+    }
+}
+
+#[test]
+fn stats_and_sessions_match_timeline_exit_codes_on_partial_and_missing_inputs() {
+    let damaged = fixture("format/sample_with_a_bad_chunk_magic.evtx");
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("missing.evtx");
+
+    for subcmd in ["stats", "sessions"] {
+        let partial = run_cli_paths([subcmd.as_ref(), damaged.as_os_str()]);
+        assert_eq!(
+            partial.status.code(),
+            Some(2),
+            "{subcmd} on damaged fixture: {}",
+            stderr_str(&partial)
+        );
+        assert!(
+            stderr_str(&partial).contains("could not be read"),
+            "{subcmd} partial stderr: {}",
+            stderr_str(&partial)
+        );
+
+        let fatal = run_cli_paths([subcmd.as_ref(), missing.as_os_str()]);
+        assert_fatal_error(&fatal, &format!("{subcmd} missing input"));
+    }
 }

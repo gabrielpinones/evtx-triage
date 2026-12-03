@@ -14,8 +14,11 @@ Examples:
   evtx-triage timeline ./logs --profile full
   evtx-triage timeline ./logs --kind process_create,logon_success --exclude-kind logoff
   evtx-triage timeline ./logs --format csv -o timeline.csv
+  evtx-triage timeline ./logs --format html -o report.html
   evtx-triage timeline ./logs --from 2024-05-01T00:00:00Z --to 2024-05-02T00:00:00Z
   evtx-triage timeline audit.log --host web01
+  evtx-triage stats ./logs
+  evtx-triage sessions Security.evtx --json
   evtx-triage inspect Security.evtx
 
 Exit status:
@@ -43,6 +46,10 @@ pub struct Cli {
 pub enum Command {
     /// Build a timeline from .evtx, journald JSON or auditd logs
     Timeline(Box<TimelineArgs>),
+    /// Count events by host, user, source address, kind and rule
+    Stats(Box<StatsArgs>),
+    /// Group events into logon sessions, one row per session
+    Sessions(Box<SessionsArgs>),
     /// Parse the EVTX file and chunk headers by hand and report anomalies
     Inspect(InspectArgs),
 }
@@ -55,6 +62,12 @@ pub enum OutputFormat {
     Jsonl,
     /// Spreadsheet-friendly, one row per event
     Csv,
+    /// JSONL for import into Timesketch
+    Timesketch,
+    /// mactime body file, one line per event
+    Bodyfile,
+    /// Self-contained HTML report
+    Html,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
@@ -67,18 +80,10 @@ pub enum OutputProfile {
 }
 
 #[derive(Debug, Args)]
-pub struct TimelineArgs {
+pub struct SelectArgs {
     /// Log files or directories (searched recursively)
     #[arg(required = true)]
     pub paths: Vec<PathBuf>,
-
-    /// Write the timeline to this file instead of stdout
-    #[arg(short, long)]
-    pub output: Option<PathBuf>,
-
-    /// Output format [default: table on a terminal, jsonl otherwise]
-    #[arg(long, value_enum)]
-    pub format: Option<OutputFormat>,
 
     /// Keep events at or after this UTC time (RFC 3339)
     #[arg(long)]
@@ -119,6 +124,60 @@ pub struct TimelineArgs {
     /// Host name for logs that do not record one
     #[arg(long)]
     pub host: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct TimelineArgs {
+    #[command(flatten)]
+    pub select: SelectArgs,
+
+    /// Write the timeline to this file instead of stdout
+    #[arg(short, long)]
+    pub output: Option<PathBuf>,
+
+    /// Output format [default: table on a terminal, jsonl otherwise]
+    #[arg(long, value_enum)]
+    pub format: Option<OutputFormat>,
+
+    /// Do not print the run summary on stderr
+    #[arg(short, long)]
+    pub quiet: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct StatsArgs {
+    #[command(flatten)]
+    pub select: SelectArgs,
+
+    /// Write the counts to this file instead of stdout
+    #[arg(short, long)]
+    pub output: Option<PathBuf>,
+
+    /// Print the counts as one JSON object
+    #[arg(long)]
+    pub json: bool,
+
+    /// Rows per table in the text output
+    #[arg(long, default_value_t = 20)]
+    pub top: usize,
+
+    /// Do not print the run summary on stderr
+    #[arg(short, long)]
+    pub quiet: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct SessionsArgs {
+    #[command(flatten)]
+    pub select: SelectArgs,
+
+    /// Write the sessions to this file instead of stdout
+    #[arg(short, long)]
+    pub output: Option<PathBuf>,
+
+    /// One JSON object per session (JSONL)
+    #[arg(long)]
+    pub json: bool,
 
     /// Do not print the run summary on stderr
     #[arg(short, long)]
@@ -168,11 +227,11 @@ mod tests {
         let Command::Timeline(args) = cli.command else {
             panic!("expected timeline");
         };
-        assert_eq!(args.paths.len(), 2);
+        assert_eq!(args.select.paths.len(), 2);
         assert_eq!(args.format, Some(OutputFormat::Csv));
-        assert_eq!(args.event_id, [4624, 7045]);
-        assert_eq!(args.window, SignedDuration::from_secs(90));
-        assert!(args.from.is_some());
+        assert_eq!(args.select.event_id, [4624, 7045]);
+        assert_eq!(args.select.window, SignedDuration::from_secs(90));
+        assert!(args.select.from.is_some());
     }
 
     #[test]
@@ -181,11 +240,11 @@ mod tests {
         let Command::Timeline(args) = cli.command else {
             panic!("expected timeline");
         };
-        assert_eq!(args.window, SignedDuration::from_mins(5));
+        assert_eq!(args.select.window, SignedDuration::from_mins(5));
         assert_eq!(args.format, None);
-        assert_eq!(args.profile, OutputProfile::Triage);
-        assert!(args.kind.is_empty());
-        assert!(args.exclude_kind.is_empty());
+        assert_eq!(args.select.profile, OutputProfile::Triage);
+        assert!(args.select.kind.is_empty());
+        assert!(args.select.exclude_kind.is_empty());
         assert!(!args.quiet);
     }
 
@@ -205,12 +264,15 @@ mod tests {
         let Command::Timeline(args) = cli.command else {
             panic!("expected timeline");
         };
-        assert_eq!(args.profile, OutputProfile::Full);
+        assert_eq!(args.select.profile, OutputProfile::Full);
         assert_eq!(
-            args.kind,
+            args.select.kind,
             [EventKind::ProcessCreate, EventKind::NetworkConnect]
         );
-        assert_eq!(args.exclude_kind, [EventKind::Logoff, EventKind::ImageLoad]);
+        assert_eq!(
+            args.select.exclude_kind,
+            [EventKind::Logoff, EventKind::ImageLoad]
+        );
     }
 
     #[test]
@@ -219,6 +281,91 @@ mod tests {
         let Command::Timeline(args) = cli.command else {
             panic!("expected timeline");
         };
-        assert_eq!(args.rules, Some(PathBuf::from("rules/")));
+        assert_eq!(args.select.rules, Some(PathBuf::from("rules/")));
+    }
+
+    #[test]
+    fn parses_new_output_formats() {
+        for (raw, expected) in [
+            ("timesketch", OutputFormat::Timesketch),
+            ("bodyfile", OutputFormat::Bodyfile),
+            ("html", OutputFormat::Html),
+        ] {
+            let cli = Cli::parse_from(["evtx-triage", "timeline", "a.evtx", "--format", raw]);
+            let Command::Timeline(args) = cli.command else {
+                panic!("expected timeline");
+            };
+            assert_eq!(args.format, Some(expected));
+        }
+    }
+
+    #[test]
+    fn parses_stats_arguments_and_defaults() {
+        let defaults = Cli::parse_from(["evtx-triage", "stats", "a.evtx"]);
+        let Command::Stats(args) = defaults.command else {
+            panic!("expected stats");
+        };
+        assert_eq!(args.select.paths, [PathBuf::from("a.evtx")]);
+        assert_eq!(args.output, None);
+        assert!(!args.json);
+        assert_eq!(args.top, 20);
+        assert!(!args.quiet);
+
+        let custom = Cli::parse_from([
+            "evtx-triage",
+            "stats",
+            "logs/",
+            "--json",
+            "--top",
+            "5",
+            "-o",
+            "counts.json",
+            "-q",
+            "--flagged-only",
+            "--host",
+            "web01",
+        ]);
+        let Command::Stats(args) = custom.command else {
+            panic!("expected stats");
+        };
+        assert_eq!(args.select.paths, [PathBuf::from("logs/")]);
+        assert_eq!(args.output, Some(PathBuf::from("counts.json")));
+        assert!(args.json);
+        assert_eq!(args.top, 5);
+        assert!(args.quiet);
+        assert!(args.select.flagged_only);
+        assert_eq!(args.select.host.as_deref(), Some("web01"));
+    }
+
+    #[test]
+    fn parses_sessions_arguments_and_defaults() {
+        let defaults = Cli::parse_from(["evtx-triage", "sessions", "Security.evtx"]);
+        let Command::Sessions(args) = defaults.command else {
+            panic!("expected sessions");
+        };
+        assert_eq!(args.select.paths, [PathBuf::from("Security.evtx")]);
+        assert_eq!(args.output, None);
+        assert!(!args.json);
+        assert!(!args.quiet);
+
+        let custom = Cli::parse_from([
+            "evtx-triage",
+            "sessions",
+            "Security.evtx",
+            "--json",
+            "-o",
+            "sessions.jsonl",
+            "--quiet",
+            "--profile",
+            "full",
+        ]);
+        let Command::Sessions(args) = custom.command else {
+            panic!("expected sessions");
+        };
+        assert_eq!(args.select.paths, [PathBuf::from("Security.evtx")]);
+        assert_eq!(args.output, Some(PathBuf::from("sessions.jsonl")));
+        assert!(args.json);
+        assert!(args.quiet);
+        assert_eq!(args.select.profile, OutputProfile::Full);
     }
 }

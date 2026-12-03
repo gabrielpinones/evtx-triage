@@ -24,6 +24,9 @@ evtx-triage timeline ./logs --format csv -o timeline.csv
 evtx-triage timeline ./logs --from 2024-05-01T00:00:00Z --to 2024-05-02T00:00:00Z
 evtx-triage timeline audit.log --host web01
 evtx-triage timeline ./logs --rules ./my-rules
+evtx-triage timeline ./logs --format html -o report.html
+evtx-triage stats ./logs
+evtx-triage sessions Security.evtx
 evtx-triage inspect Security.evtx
 ```
 
@@ -35,6 +38,8 @@ TIME (UTC)           HOST                  ID  EVENT               SUMMARY
                      ! high   log_cleared: Security audit log cleared by EXAMPLE\admin01
 2019-02-13 18:03:28  PC01.example.corp   4688  process_create      Process C:\Users\user01\Desktop\plink.exe (pid 3324) by EXAMPLE\user01
 ```
+
+`stats` and `sessions` take the same inputs and the same options that choose events (`--from`, `--to`, `--profile`, `--rules` and the rest) and work on the events `timeline` would print with those options.
 
 When it finishes, a summary on stderr says how many events came out, which rules fired and whether anything could not be read. `--quiet` hides it.
 
@@ -161,6 +166,45 @@ evtx-triage timeline ./logs | jq -r 'select(.flags | length > 0) | [.ts, .host, 
 
 CSV has one column per field, with `details` as JSON in one cell and the flags in three columns: `flags` (the rule ids), `flag_reasons` and `attack`. The content of a log is written by whoever generated the events, the attacker included, and a CSV ends up open in a spreadsheet. So text cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading apostrophe, which keeps them from running as a formula. For the same reason the table replaces control characters before printing: an escape sequence inside a command line never reaches the terminal.
 
+`--format timesketch` writes JSONL ready for import into [Timesketch](https://timesketch.org): `message`, `datetime` and `timestamp_desc`, which it requires, plus the same fields as JSONL. Each `details` key becomes a `details_<key>` field holding text, because Timesketch rejects a field that is a number in one event and a string in another. Flags become `tag`, `severity`, `attack` and `flag_reasons`.
+
+`--format bodyfile` writes a body file for The Sleuth Kit's `mactime`, one line per event with the event time in all four time fields. The name field is `<host> [<kind>] <summary>`, with the rule ids appended when the event is flagged. A `|` in a log value is written as `¦` so it cannot shift the fields.
+
+`--format html` writes one HTML file that opens offline, with the run's counts, a text filter, a "flagged only" switch, a minimum severity and a detail panel per event. Log text never becomes markup: the events travel as JSON inside a `<script type="application/json">` block, with `<`, `>` and `&` escaped, and the page builds every cell with `textContent`. A Content Security Policy allows only the page's own script and style, by hash, and no network access. The report needs JavaScript; the visual design is still basic.
+
+## stats
+
+`stats` counts events by host, user, source address, event kind and rule, with the first and last time each value was seen. Hosts and users are grouped without regard to case. The text output shows the 20 most frequent values per table (`--top` changes it); `--json` gives every row.
+
+```
+$ evtx-triage stats ./logs --top 3
+Events: 207 (47 flagged)
+Range:  2016-06-29 15:24:36 .. 2023-11-14 22:15:50 (UTC)
+
+Hosts
+COUNT  FIRST                LAST                 HOST
+   40  2018-11-06 21:45:50  2019-05-26 04:01:43  IEWIN7
+   39  2019-01-29 23:00:10  2019-03-19 23:34:25  PC01.example.corp
+   32  2020-07-22 20:29:27  2021-12-12 17:58:04  01566s-win16-ir.threebeesco.com
+... and 8 more
+```
+
+## sessions
+
+`sessions` groups events into logon sessions, one row per session: who, from where, what logon type, from when to when, how many events, which processes and which flags.
+
+On Windows a 4624 opens a session and a 4634 or 4647 with the same logon id on the same host closes it. The events that carry that logon id in between belong to it: the 4672 that marks it as privileged, the processes it started (4688, Sysmon 1), and the services, tasks and accounts it created. On Linux, events are grouped by audit session (`ses` in auditd, the logind session in journald); those sessions have no end, because the readers do not extract one.
+
+```
+$ evtx-triage sessions DE_RDP_Tunnel_5156.evtx
+START                DURATION  HOST               USER             TYPE                FROM       EVENTS  PROCS  FLAGS
+2019-02-13 18:02:04  open      PC01.example.corp  EXAMPLE\user01   cached interactive  127.0.0.1       1      0
+2019-02-13 18:04:43  open      PC01.example.corp  EXAMPLE\admin01  network             -               2      0
+2019-02-13 18:04:58  open      PC01.example.corp  EXAMPLE\admin01  remote interactive  127.0.0.1       2      0  rdp_tunnel
+```
+
+`--json` writes one object per session, with the processes, the flags and references to the opening and closing events.
+
 ## inspect
 
 `inspect` does not use the `evtx` crate. It reads the file header, each chunk header and the framing of each record by hand, recomputes the three CRC32 checksums and reports what does not add up:
@@ -204,6 +248,8 @@ What a summary of the format leaves out, and what showed up when testing against
 - `remote_logon_then_service` is tested with hand-built events. Among the 278 public samples used, there is no pair of Security and System logs from the same host and time where it could be seen firing.
 - The Linux fixtures are synthetic. The journald reader was also checked against a real export of 20000 entries; the auditd reader has not been run on a real log.
 - The selected events are sorted in memory.
+- `sessions` sees only the events that pass the filters: with `--from` after a logon, that session does not appear. Logon ids are reused after a reboot; a new logon with an id that is still open closes the earlier session without an end time.
+- The HTML report was checked in one browser engine, with up to 3736 events. All events are embedded in the file, so a very large timeline makes a large and slow page; filter it first.
 - `inspect` stops walking a chunk at the first record whose size does not lead to the next one. The `evtx` crate recovers more records from damaged chunks.
 
 ## Tests

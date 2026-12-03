@@ -7,4 +7,6 @@ pub mod inspect;
 pub mod model;
 pub mod output;
 pub mod pipeline;
+pub mod sessions;
 pub mod source;
+pub mod stats;

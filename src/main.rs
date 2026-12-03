@@ -1,14 +1,18 @@
 use std::fs::File;
 use std::io::{self, BufWriter, IsTerminal, Write};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anstyle::{AnsiColor, Style};
 use anyhow::Context;
 use clap::Parser;
 
-use evtx_triage::cli::{Cli, Command, InspectArgs, OutputFormat, TimelineArgs};
-use evtx_triage::pipeline::{self, TimelineOptions};
-use evtx_triage::{inspect, source};
+use evtx_triage::cli::{
+    Cli, Command, InspectArgs, OutputFormat, SelectArgs, SessionsArgs, StatsArgs, TimelineArgs,
+};
+use evtx_triage::model::TimelineEvent;
+use evtx_triage::pipeline::{self, RunSummary, TimelineOptions};
+use evtx_triage::{inspect, sessions, source, stats};
 
 /// Everything was read.
 const EXIT_OK: u8 = 0;
@@ -23,6 +27,8 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Command::Timeline(args) => run_timeline(*args),
+        Command::Stats(args) => run_stats(*args),
+        Command::Sessions(args) => run_sessions(*args),
         Command::Inspect(args) => run_inspect(args),
     };
     match result {
@@ -55,6 +61,71 @@ fn is_broken_pipe(error: &anyhow::Error) -> bool {
     })
 }
 
+fn timeline_options(select: SelectArgs) -> TimelineOptions {
+    TimelineOptions {
+        paths: select.paths,
+        from: select.from,
+        to: select.to,
+        event_ids: select.event_id,
+        flagged_only: select.flagged_only,
+        profile: select.profile,
+        kinds: select.kind,
+        exclude_kinds: select.exclude_kind,
+        window: select.window,
+        rules_dir: select.rules,
+        read: source::ReadOptions {
+            host_fallback: select.host,
+        },
+    }
+}
+
+fn open_output(path: Option<&Path>) -> anyhow::Result<Box<dyn Write>> {
+    // `anstream` drops the table's ANSI styles when the destination is a file
+    // or a pipe, and honors NO_COLOR.
+    match path {
+        Some(path) => {
+            let file =
+                File::create(path).with_context(|| format!("cannot create {}", path.display()))?;
+            Ok(Box::new(BufWriter::new(anstream::StripStream::new(file))))
+        }
+        None => Ok(Box::new(BufWriter::new(anstream::stdout().lock()))),
+    }
+}
+
+fn finish_output(
+    mut out: Box<dyn Write>,
+    summary: &RunSummary,
+    quiet: bool,
+    what: &str,
+) -> anyhow::Result<u8> {
+    out.flush()
+        .with_context(|| format!("cannot write the {what}"))?;
+    drop(out);
+
+    if !quiet {
+        anstream::eprint!("{}", summary.render());
+    }
+    Ok(if summary.is_partial() {
+        EXIT_PARTIAL
+    } else {
+        EXIT_OK
+    })
+}
+
+fn run_collected(
+    select: SelectArgs,
+    output: Option<PathBuf>,
+    quiet: bool,
+    what: &str,
+    write: impl FnOnce(&mut dyn Write, &[TimelineEvent]) -> anyhow::Result<()>,
+) -> anyhow::Result<u8> {
+    let options = timeline_options(select);
+    let mut out = open_output(output.as_deref())?;
+    let (events, summary) = pipeline::collect_timeline(&options)?;
+    write(&mut out, &events)?;
+    finish_output(out, &summary, quiet, what)
+}
+
 fn run_timeline(args: TimelineArgs) -> anyhow::Result<u8> {
     // A person at a terminal gets the readable table; a pipe or a file gets
     // JSONL, which is what the next tool wants.
@@ -66,45 +137,30 @@ fn run_timeline(args: TimelineArgs) -> anyhow::Result<u8> {
         }
     });
 
-    let options = TimelineOptions {
-        paths: args.paths,
-        format,
-        from: args.from,
-        to: args.to,
-        event_ids: args.event_id,
-        flagged_only: args.flagged_only,
-        profile: args.profile,
-        kinds: args.kind,
-        exclude_kinds: args.exclude_kind,
-        window: args.window,
-        rules_dir: args.rules,
-        read: source::ReadOptions {
-            host_fallback: args.host,
-        },
-    };
+    let options = timeline_options(args.select);
+    let mut out = open_output(args.output.as_deref())?;
+    let summary = pipeline::run_timeline(&options, format, &mut out)?;
+    finish_output(out, &summary, args.quiet, "timeline")
+}
 
-    // `anstream` drops the table's ANSI styles when the destination is a file
-    // or a pipe, and honors NO_COLOR.
-    let mut out: Box<dyn Write> = match &args.output {
-        Some(path) => {
-            let file =
-                File::create(path).with_context(|| format!("cannot create {}", path.display()))?;
-            Box::new(BufWriter::new(anstream::StripStream::new(file)))
-        }
-        None => Box::new(BufWriter::new(anstream::stdout().lock())),
-    };
-    let summary = pipeline::run_timeline(&options, &mut out)?;
-    out.flush().context("cannot write the timeline")?;
-    drop(out);
+fn run_stats(args: StatsArgs) -> anyhow::Result<u8> {
+    run_collected(
+        args.select,
+        args.output,
+        args.quiet,
+        "stats",
+        |out, events| stats::write_stats(out, events, args.json, args.top),
+    )
+}
 
-    if !args.quiet {
-        anstream::eprint!("{}", summary.render());
-    }
-    Ok(if summary.is_partial() {
-        EXIT_PARTIAL
-    } else {
-        EXIT_OK
-    })
+fn run_sessions(args: SessionsArgs) -> anyhow::Result<u8> {
+    run_collected(
+        args.select,
+        args.output,
+        args.quiet,
+        "sessions",
+        |out, events| sessions::write_sessions(out, events, args.json),
+    )
 }
 
 fn run_inspect(args: InspectArgs) -> anyhow::Result<u8> {

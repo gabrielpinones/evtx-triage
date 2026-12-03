@@ -1,0 +1,681 @@
+{
+  "events": 205,
+  "flagged": 47,
+  "first": "2018-11-06T21:45:50.411264Z",
+  "last": "2023-11-14T22:15:50.100000Z",
+  "hosts": [
+    {
+      "value": "IEWIN7",
+      "count": 40,
+      "first": "2018-11-06T21:45:50.411264Z",
+      "last": "2019-05-26T04:01:43.567204Z"
+    },
+    {
+      "value": "PC01.example.corp",
+      "count": 39,
+      "first": "2019-01-29T23:00:10.212008Z",
+      "last": "2019-03-19T23:34:25.894341Z"
+    },
+    {
+      "value": "01566s-win16-ir.threebeesco.com",
+      "count": 32,
+      "first": "2020-07-22T20:29:27.321769Z",
+      "last": "2021-12-12T17:58:04.842263Z"
+    },
+    {
+      "value": "MSEDGEWIN10",
+      "count": 27,
+      "first": "2019-07-18T20:40:00.730676Z",
+      "last": "2020-09-09T13:18:27.714758Z"
+    },
+    {
+      "value": "WIN-77LTAPHIQ1R.example.corp",
+      "count": 27,
+      "first": "2019-03-03T09:20:28.621489Z",
+      "last": "2019-03-19T00:41:29.008933Z"
+    },
+    {
+      "value": "unknown",
+      "count": 14,
+      "first": "2023-11-14T22:15:00.100000Z",
+      "last": "2023-11-14T22:15:50.100000Z"
+    },
+    {
+      "value": "web01",
+      "count": 14,
+      "first": "2023-11-14T22:13:25.000000Z",
+      "last": "2023-11-14T22:14:30.000000Z"
+    },
+    {
+      "value": "DESKTOP-NTSSLJD",
+      "count": 8,
+      "first": "2020-10-20T11:50:54.810152Z",
+      "last": "2020-10-20T11:51:01.476722Z"
+    },
+    {
+      "value": "alice.insecurebank.local",
+      "count": 3,
+      "first": "2019-11-15T08:19:02.298512Z",
+      "last": "2019-11-15T08:19:17.134469Z"
+    },
+    {
+      "value": "DESKTOP-RIPCLIP",
+      "count": 1,
+      "first": "2020-08-26T05:09:33.349710Z",
+      "last": "2020-08-26T05:09:33.349710Z"
+    }
+  ],
+  "users": [
+    {
+      "value": "IEWIN7\\IEUser",
+      "count": 21,
+      "first": "2019-04-18T16:55:44.045089Z",
+      "last": "2019-05-26T04:01:42.385505Z"
+    },
+    {
+      "value": "EXAMPLE\\PC01$",
+      "count": 19,
+      "first": "2019-02-13T18:01:47.562412Z",
+      "last": "2019-02-13T18:05:06.585519Z"
+    },
+    {
+      "value": "MSEDGEWIN10\\IEUser",
+      "count": 16,
+      "first": "2019-07-18T20:40:00.730676Z",
+      "last": "2020-09-09T13:18:27.714758Z"
+    },
+    {
+      "value": "alice",
+      "count": 15,
+      "first": "2023-11-14T22:13:40.000000Z",
+      "last": "2023-11-14T22:15:20.100000Z"
+    },
+    {
+      "value": "example\\admin01",
+      "count": 15,
+      "first": "2019-01-29T23:00:10.212008Z",
+      "last": "2019-02-13T18:04:58.363696Z"
+    },
+    {
+      "value": "NT AUTHORITY\\SYSTEM",
+      "count": 14,
+      "first": "2019-04-18T16:55:37.125139Z",
+      "last": "2020-09-09T13:18:25.377120Z"
+    },
+    {
+      "value": "EXAMPLE\\administrator",
+      "count": 11,
+      "first": "2019-03-19T00:02:00.383090Z",
+      "last": "2019-03-19T00:02:04.351252Z"
+    },
+    {
+      "value": "EXAMPLE\\WIN-77LTAPHIQ1R$",
+      "count": 8,
+      "first": "2019-03-19T00:02:04.319945Z",
+      "last": "2019-03-19T00:02:21.929554Z"
+    },
+    {
+      "value": "DESKTOP-NTSSLJD\\den",
+      "count": 6,
+      "first": "2020-10-20T11:50:54.810152Z",
+      "last": "2020-10-20T11:50:56.999458Z"
+    },
+    {
+      "value": "uid:0",
+      "count": 6,
+      "first": "2023-11-14T22:15:30.100000Z",
+      "last": "2023-11-14T22:15:50.050000Z"
+    },
+    {
+      "value": "3B\\a-jbrown",
+      "count": 5,
+      "first": "2020-07-22T20:29:27.321769Z",
+      "last": "2021-12-12T17:57:17.006377Z"
+    },
+    {
+      "value": "administrator",
+      "count": 5,
+      "first": "2019-03-19T00:02:04.210688Z",
+      "last": "2020-07-22T20:29:36.425365Z"
+    },
+    {
+      "value": "EXAMPLE\\user01",
+      "count": 4,
+      "first": "2019-02-13T18:02:04.426662Z",
+      "last": "2019-03-19T23:34:25.894341Z"
+    },
+    {
+      "value": "THREEBEESCO.COM\\01566S-WIN16-IR$",
+      "count": 4,
+      "first": "2020-09-02T11:47:49.966623Z",
+      "last": "2021-12-12T17:58:04.842263Z"
+    },
+    {
+      "value": "3B\\lgrove",
+      "count": 3,
+      "first": "2021-12-12T17:57:52.325837Z",
+      "last": "2021-12-12T17:57:52.497329Z"
+    },
+    {
+      "value": "NT AUTHORITY\\ANONYMOUS LOGON",
+      "count": 3,
+      "first": "2019-03-19T00:02:04.179623Z",
+      "last": "2019-11-15T08:19:17.134469Z"
+    },
+    {
+      "value": "3B\\01566S-WIN16-IR$",
+      "count": 2,
+      "first": "2020-09-16T09:31:19.133272Z",
+      "last": "2020-09-16T09:32:13.647155Z"
+    },
+    {
+      "value": "THREEBEESCO.COM\\a-jbrown",
+      "count": 2,
+      "first": "2020-09-02T11:47:48.823276Z",
+      "last": "2020-09-02T11:47:48.842119Z"
+    },
+    {
+      "value": "THREEBEESCO.COM\\normal",
+      "count": 2,
+      "first": "2020-07-22T20:29:36.434698Z",
+      "last": "2020-07-22T20:29:36.437702Z"
+    },
+    {
+      "value": "admin",
+      "count": 2,
+      "first": "2023-11-14T22:13:25.000000Z",
+      "last": "2023-11-14T22:13:26.000000Z"
+    },
+    {
+      "value": "ie11win7\\administrator",
+      "count": 2,
+      "first": "2018-11-06T21:45:50.411264Z",
+      "last": "2018-11-06T21:49:31.193924Z"
+    },
+    {
+      "value": "threebeesco.com\\lgrove",
+      "count": 2,
+      "first": "2021-12-12T17:57:52.272432Z",
+      "last": "2021-12-12T17:57:52.278193Z"
+    },
+    {
+      "value": "01566s-win16-ir@THREEBEESCO.COM",
+      "count": 1,
+      "first": "2021-12-12T17:57:52.518885Z",
+      "last": "2021-12-12T17:57:52.518885Z"
+    },
+    {
+      "value": "DESKTOP-RIPCLIP\\Clippy",
+      "count": 1,
+      "first": "2020-08-26T05:09:33.349710Z",
+      "last": "2020-08-26T05:09:33.349710Z"
+    },
+    {
+      "value": "NT AUTHORITY\\LOCAL SERVICE",
+      "count": 1,
+      "first": "2020-05-11T23:21:56.493742Z",
+      "last": "2020-05-11T23:21:56.493742Z"
+    },
+    {
+      "value": "PC01\\IEUser",
+      "count": 1,
+      "first": "2019-02-13T12:23:53.875115Z",
+      "last": "2019-02-13T12:23:53.875115Z"
+    },
+    {
+      "value": "THREEBEESCO.COM\\HD01",
+      "count": 1,
+      "first": "2020-07-22T20:29:36.414827Z",
+      "last": "2020-07-22T20:29:36.414827Z"
+    },
+    {
+      "value": "THREEBEESCO.COM\\HD02",
+      "count": 1,
+      "first": "2020-07-22T20:29:36.414967Z",
+      "last": "2020-07-22T20:29:36.414967Z"
+    },
+    {
+      "value": "THREEBEESCO.COM\\admin",
+      "count": 1,
+      "first": "2020-07-22T20:29:36.414856Z",
+      "last": "2020-07-22T20:29:36.414856Z"
+    },
+    {
+      "value": "THREEBEESCO.COM\\admin02",
+      "count": 1,
+      "first": "2020-07-22T20:29:36.415371Z",
+      "last": "2020-07-22T20:29:36.415371Z"
+    },
+    {
+      "value": "THREEBEESCO.COM\\bob",
+      "count": 1,
+      "first": "2020-07-22T20:29:36.415050Z",
+      "last": "2020-07-22T20:29:36.415050Z"
+    },
+    {
+      "value": "THREEBEESCO.COM\\svc-01",
+      "count": 1,
+      "first": "2020-07-22T20:29:36.414984Z",
+      "last": "2020-07-22T20:29:36.414984Z"
+    },
+    {
+      "value": "THREEBEESCO.COM\\svc-02",
+      "count": 1,
+      "first": "2020-07-22T20:29:36.414929Z",
+      "last": "2020-07-22T20:29:36.414929Z"
+    },
+    {
+      "value": "backdoor",
+      "count": 1,
+      "first": "2020-07-22T20:29:36.425838Z",
+      "last": "2020-07-22T20:29:36.425838Z"
+    },
+    {
+      "value": "insecurebank\\bob",
+      "count": 1,
+      "first": "2019-11-15T08:19:02.298512Z",
+      "last": "2019-11-15T08:19:02.298512Z"
+    },
+    {
+      "value": "lgrove@THREEBEESCO.COM",
+      "count": 1,
+      "first": "2021-12-12T17:57:52.277095Z",
+      "last": "2021-12-12T17:57:52.277095Z"
+    },
+    {
+      "value": "oracle",
+      "count": 1,
+      "first": "2023-11-14T22:13:30.000000Z",
+      "last": "2023-11-14T22:13:30.000000Z"
+    },
+    {
+      "value": "test",
+      "count": 1,
+      "first": "2023-11-14T22:13:35.000000Z",
+      "last": "2023-11-14T22:13:35.000000Z"
+    },
+    {
+      "value": "threebeesco.com\\01566s-win16-ir",
+      "count": 1,
+      "first": "2021-12-12T17:57:52.473245Z",
+      "last": "2021-12-12T17:57:52.473245Z"
+    }
+  ],
+  "src_ips": [
+    {
+      "value": "10.0.0.5",
+      "count": 14,
+      "first": "2023-11-14T22:13:25.000000Z",
+      "last": "2023-11-14T22:15:12.650000Z"
+    },
+    {
+      "value": "172.16.66.1",
+      "count": 11,
+      "first": "2020-07-22T20:29:36.414827Z",
+      "last": "2020-07-22T20:29:36.437702Z"
+    },
+    {
+      "value": "172.16.66.19",
+      "count": 8,
+      "first": "2021-12-12T17:57:52.272432Z",
+      "last": "2021-12-12T17:57:52.518885Z"
+    },
+    {
+      "value": "10.0.2.15",
+      "count": 6,
+      "first": "2019-01-29T23:00:10.212008Z",
+      "last": "2019-02-02T22:44:55.932522Z"
+    },
+    {
+      "value": "127.0.0.1",
+      "count": 6,
+      "first": "2019-02-13T18:02:04.426662Z",
+      "last": "2019-11-15T08:19:16.102509Z"
+    },
+    {
+      "value": "::1",
+      "count": 5,
+      "first": "2019-03-19T00:02:21.460919Z",
+      "last": "2021-12-12T17:58:04.842263Z"
+    },
+    {
+      "value": "10.0.2.16",
+      "count": 3,
+      "first": "2018-11-06T21:45:50.411264Z",
+      "last": "2019-02-13T12:23:53.875115Z"
+    },
+    {
+      "value": "10.0.2.17",
+      "count": 3,
+      "first": "2019-03-19T00:02:04.179623Z",
+      "last": "2019-03-19T00:02:04.226251Z"
+    },
+    {
+      "value": "172.16.66.142",
+      "count": 3,
+      "first": "2020-09-02T11:47:48.570502Z",
+      "last": "2020-09-02T11:47:48.842119Z"
+    },
+    {
+      "value": "fe80::79bf:8ee2:433c:2567",
+      "count": 1,
+      "first": "2019-03-19T00:02:21.929554Z",
+      "last": "2019-03-19T00:02:21.929554Z"
+    },
+    {
+      "value": "fe80::80ac:4126:fa58:1b81%10",
+      "count": 1,
+      "first": "2019-02-13T17:51:19.943338Z",
+      "last": "2019-02-13T17:51:19.943338Z"
+    }
+  ],
+  "kinds": [
+    {
+      "value": "process_create",
+      "count": 55,
+      "first": "2019-02-13T18:01:47.562412Z",
+      "last": "2023-11-14T22:15:50.050000Z"
+    },
+    {
+      "value": "logon_success",
+      "count": 29,
+      "first": "2019-02-13T18:02:04.426662Z",
+      "last": "2023-11-14T22:15:12.650000Z"
+    },
+    {
+      "value": "logon_failure",
+      "count": 13,
+      "first": "2020-09-09T13:18:23.627952Z",
+      "last": "2023-11-14T22:15:08.500000Z"
+    },
+    {
+      "value": "defender_detection",
+      "count": 11,
+      "first": "2019-07-18T20:40:00.730676Z",
+      "last": "2019-07-18T20:53:31.952568Z"
+    },
+    {
+      "value": "kerberos_tgt",
+      "count": 11,
+      "first": "2020-07-22T20:29:36.414827Z",
+      "last": "2021-12-12T17:57:52.473245Z"
+    },
+    {
+      "value": "rdp_connect",
+      "count": 11,
+      "first": "2018-11-06T21:45:50.411264Z",
+      "last": "2019-02-13T18:04:57.452386Z"
+    },
+    {
+      "value": "special_privileges",
+      "count": 8,
+      "first": "2019-02-13T18:04:43.171852Z",
+      "last": "2019-03-19T00:02:21.929554Z"
+    },
+    {
+      "value": "log_clear",
+      "count": 7,
+      "first": "2019-02-13T18:01:41.593830Z",
+      "last": "2021-12-12T17:57:17.006377Z"
+    },
+    {
+      "value": "process_access",
+      "count": 6,
+      "first": "2019-04-18T16:58:14.811881Z",
+      "last": "2020-10-20T11:50:56.569246Z"
+    },
+    {
+      "value": "wmi_persistence",
+      "count": 6,
+      "first": "2019-05-11T17:58:23.340659Z",
+      "last": "2019-05-11T17:58:55.090659Z"
+    },
+    {
+      "value": "ntlm_auth",
+      "count": 4,
+      "first": "2019-03-19T00:02:04.210688Z",
+      "last": "2019-03-19T00:02:16.835958Z"
+    },
+    {
+      "value": "privileged_command",
+      "count": 4,
+      "first": "2023-11-14T22:14:10.000000Z",
+      "last": "2023-11-14T22:15:20.100000Z"
+    },
+    {
+      "value": "user_create",
+      "count": 4,
+      "first": "2020-09-16T09:31:19.133272Z",
+      "last": "2023-11-14T22:15:40.200000Z"
+    },
+    {
+      "value": "explicit_logon",
+      "count": 3,
+      "first": "2019-02-13T18:02:04.426662Z",
+      "last": "2019-02-13T18:04:58.363696Z"
+    },
+    {
+      "value": "file_delete",
+      "count": 3,
+      "first": "2020-10-20T11:50:55.461859Z",
+      "last": "2020-10-20T11:50:56.999458Z"
+    },
+    {
+      "value": "named_pipe",
+      "count": 3,
+      "first": "2019-04-30T20:26:51.793589Z",
+      "last": "2020-05-11T23:21:56.562802Z"
+    },
+    {
+      "value": "network_connect",
+      "count": 3,
+      "first": "2019-04-18T16:57:52.910388Z",
+      "last": "2019-04-30T20:26:54.152964Z"
+    },
+    {
+      "value": "service_install",
+      "count": 3,
+      "first": "2019-03-03T09:20:28.621489Z",
+      "last": "2019-03-19T00:41:29.008933Z"
+    },
+    {
+      "value": "bits_job",
+      "count": 2,
+      "first": "2020-07-03T08:55:49.123471Z",
+      "last": "2020-07-03T08:55:51.349386Z"
+    },
+    {
+      "value": "group_member_add",
+      "count": 2,
+      "first": "2019-09-22T11:22:05.201727Z",
+      "last": "2019-09-22T11:23:19.251925Z"
+    },
+    {
+      "value": "kerberos_preauth_failure",
+      "count": 2,
+      "first": "2020-07-22T20:29:36.425365Z",
+      "last": "2020-07-22T20:29:36.425838Z"
+    },
+    {
+      "value": "kerberos_service_ticket",
+      "count": 2,
+      "first": "2021-12-12T17:57:52.277095Z",
+      "last": "2021-12-12T17:57:52.518885Z"
+    },
+    {
+      "value": "script_block",
+      "count": 2,
+      "first": "2019-09-09T13:35:08.655802Z",
+      "last": "2019-09-09T13:35:09.315230Z"
+    },
+    {
+      "value": "service_start",
+      "count": 2,
+      "first": "2023-11-14T22:14:30.000000Z",
+      "last": "2023-11-14T22:15:50.100000Z"
+    },
+    {
+      "value": "task_create",
+      "count": 2,
+      "first": "2019-03-19T00:02:04.319945Z",
+      "last": "2019-03-19T00:02:04.319945Z"
+    },
+    {
+      "value": "task_delete",
+      "count": 2,
+      "first": "2019-03-19T00:02:04.351252Z",
+      "last": "2019-03-19T00:02:04.351252Z"
+    },
+    {
+      "value": "dns_query",
+      "count": 1,
+      "first": "2020-10-20T11:51:01.476722Z",
+      "last": "2020-10-20T11:51:01.476722Z"
+    },
+    {
+      "value": "logoff",
+      "count": 1,
+      "first": "2019-11-15T08:19:17.134469Z",
+      "last": "2019-11-15T08:19:17.134469Z"
+    },
+    {
+      "value": "powershell_pipeline",
+      "count": 1,
+      "first": "2020-08-26T05:09:33.349710Z",
+      "last": "2020-08-26T05:09:33.349710Z"
+    },
+    {
+      "value": "remote_thread",
+      "count": 1,
+      "first": "2019-05-26T04:01:43.567204Z",
+      "last": "2019-05-26T04:01:43.567204Z"
+    },
+    {
+      "value": "task_update",
+      "count": 1,
+      "first": "2020-09-02T11:47:48.959767Z",
+      "last": "2020-09-02T11:47:48.959767Z"
+    }
+  ],
+  "rules": [
+    {
+      "rule": "log_cleared",
+      "severity": "high",
+      "count": 7,
+      "first": "2019-02-13T18:01:41.593830Z",
+      "last": "2021-12-12T17:57:17.006377Z"
+    },
+    {
+      "rule": "defender_detection",
+      "severity": "medium",
+      "count": 6,
+      "first": "2019-07-18T20:40:00.730676Z",
+      "last": "2019-07-18T20:51:50.798994Z"
+    },
+    {
+      "rule": "defender_detection",
+      "severity": "low",
+      "count": 5,
+      "first": "2019-07-18T20:51:50.275470Z",
+      "last": "2019-07-18T20:53:31.952568Z"
+    },
+    {
+      "rule": "encoded_powershell",
+      "severity": "medium",
+      "count": 4,
+      "first": "2019-04-30T20:26:52.090464Z",
+      "last": "2019-09-09T13:35:08.655802Z"
+    },
+    {
+      "rule": "lsass_access",
+      "severity": "high",
+      "count": 3,
+      "first": "2019-04-18T16:58:14.811881Z",
+      "last": "2019-05-11T17:58:54.762534Z"
+    },
+    {
+      "rule": "service_suspicious_path",
+      "severity": "medium",
+      "count": 3,
+      "first": "2019-03-03T09:20:28.621489Z",
+      "last": "2019-03-19T00:41:29.008933Z"
+    },
+    {
+      "rule": "exec_from_tmp",
+      "severity": "medium",
+      "count": 2,
+      "first": "2023-11-14T22:14:20.000000Z",
+      "last": "2023-11-14T22:15:35.250000Z"
+    },
+    {
+      "rule": "failed_logon_burst",
+      "severity": "medium",
+      "count": 2,
+      "first": "2023-11-14T22:13:40.000000Z",
+      "last": "2023-11-14T22:15:08.500000Z"
+    },
+    {
+      "rule": "logon_after_failed_burst",
+      "severity": "high",
+      "count": 2,
+      "first": "2023-11-14T22:14:00.000000Z",
+      "last": "2023-11-14T22:15:12.650000Z"
+    },
+    {
+      "rule": "password_spray",
+      "severity": "high",
+      "count": 2,
+      "first": "2020-07-22T20:29:36.414984Z",
+      "last": "2020-07-22T20:29:36.434698Z"
+    },
+    {
+      "rule": "rdp_tunnel",
+      "severity": "high",
+      "count": 2,
+      "first": "2019-02-13T18:04:57.452386Z",
+      "last": "2019-02-13T18:04:58.363696Z"
+    },
+    {
+      "rule": "task_created_and_deleted",
+      "severity": "medium",
+      "count": 2,
+      "first": "2019-03-19T00:02:04.351252Z",
+      "last": "2019-03-19T00:02:04.351252Z"
+    },
+    {
+      "rule": "user_added_to_admins",
+      "severity": "high",
+      "count": 2,
+      "first": "2019-09-22T11:22:05.201727Z",
+      "last": "2019-09-22T11:23:19.251925Z"
+    },
+    {
+      "rule": "wmi_persistence",
+      "severity": "medium",
+      "count": 2,
+      "first": "2019-05-11T17:58:23.418784Z",
+      "last": "2019-05-11T17:58:39.746909Z"
+    },
+    {
+      "rule": "bits_remote_download",
+      "severity": "medium",
+      "count": 1,
+      "first": "2020-07-03T08:55:49.123471Z",
+      "last": "2020-07-03T08:55:49.123471Z"
+    },
+    {
+      "rule": "remote_thread",
+      "severity": "high",
+      "count": 1,
+      "first": "2019-05-26T04:01:43.567204Z",
+      "last": "2019-05-26T04:01:43.567204Z"
+    },
+    {
+      "rule": "wmi_persistence",
+      "severity": "high",
+      "count": 1,
+      "first": "2019-05-11T17:58:23.340659Z",
+      "last": "2019-05-11T17:58:23.340659Z"
+    }
+  ]
+}

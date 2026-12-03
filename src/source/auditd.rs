@@ -442,6 +442,15 @@ impl PendingEvent {
             self.enriched_uid = Some(uid_name.clone());
         }
 
+        if self.ses.is_none() {
+            for f in &record.fields {
+                if f.key == "ses" && !is_unset_id(f.value) {
+                    self.ses = Some(f.value.to_string());
+                    break;
+                }
+            }
+        }
+
         match record.record_type {
             "SYSCALL" => self.merge_syscall(record),
             "EXECVE" => self.merge_execve(record),
@@ -509,9 +518,6 @@ impl PendingEvent {
                 }
                 "tty" if !is_absent_text(f.value) => {
                     self.tty = Some(f.value.to_string());
-                }
-                "ses" if !is_unset_id(f.value) => {
-                    self.ses = Some(f.value.to_string());
                 }
                 "key" if !is_absent_text(f.value) => {
                     self.key = Some(f.value.to_string());
@@ -660,6 +666,7 @@ struct SingleRecordFields {
     pid: Option<u64>,
     uid: Option<String>,
     auid: Option<String>,
+    ses: Option<String>,
     outer_exe: Option<String>,
     inner: BTreeMap<String, String>,
 }
@@ -669,6 +676,7 @@ fn extract_single_fields(record: &ParsedRecord<'_>) -> SingleRecordFields {
         pid: None,
         uid: None,
         auid: None,
+        ses: None,
         outer_exe: None,
         inner: BTreeMap::new(),
     };
@@ -685,6 +693,11 @@ fn extract_single_fields(record: &ParsedRecord<'_>) -> SingleRecordFields {
             "auid" => {
                 if !is_unset_id(f.value) {
                     out.auid = Some(f.value.to_string());
+                }
+            }
+            "ses" => {
+                if !is_unset_id(f.value) {
+                    out.ses = Some(f.value.to_string());
                 }
             }
             "exe" => {
@@ -757,6 +770,7 @@ fn build_single_record_event(
     event.record_id = Some(record.serial);
     event.process = inner_non_absent(&parsed.inner, "exe").or(parsed.outer_exe);
     event.pid = parsed.pid;
+    insert_detail(&mut event.details, "session", parsed.ses);
 
     match record.record_type {
         "USER_LOGIN" | "USER_AUTH" => {
@@ -1270,5 +1284,48 @@ type=EOE msg=audit(1700000000.000:70):
             .unwrap();
         assert_eq!(x_sh.process.as_deref(), Some("/bin/bash"));
         assert_eq!(x_sh.host, "linux-host");
+    }
+
+    #[test]
+    fn extracts_session_across_single_and_syscall_records_and_skips_unset() {
+        let log = "\
+type=USER_LOGIN msg=audit(1700000105.000:1): pid=900 uid=0 auid=1000 ses=3 msg='op=login acct=\"alice\" exe=\"/usr/sbin/sshd\" hostname=? addr=10.0.0.5 terminal=ssh res=success'
+type=USER_AUTH msg=audit(1700000106.000:2): pid=900 uid=0 auid=1000 ses=17 msg='op=PAM:authentication acct=\"alice\" exe=\"/usr/sbin/sshd\" hostname=? addr=10.0.0.5 terminal=ssh res=failed'
+type=USER_CMD msg=audit(1700000107.000:3): pid=1100 uid=1000 auid=1000 ses=5 msg='cwd=\"/tmp\" cmd=2F7573722F62696E2F6964 terminal=pts/0 res=success'
+type=ADD_USER msg=audit(1700000108.000:4): pid=1300 uid=0 auid=1000 ses=9 msg='op=adding user acct=\"bob\" exe=\"/usr/sbin/useradd\" res=success'
+type=SERVICE_START msg=audit(1700000109.000:5): pid=1 uid=0 auid=1000 ses=12 msg='unit=foo.service comm=\"systemd\" res=success'
+type=SYSCALL msg=audit(1700000110.000:6): arch=c000003e syscall=59 success=yes exit=0 ppid=1 pid=1400 auid=1000 uid=0 ses=42 comm=\"id\" exe=\"/usr/bin/id\"
+type=EOE msg=audit(1700000110.000:6):
+type=USER_AUTH msg=audit(1700000111.000:7): pid=901 uid=0 auid=4294967295 ses=4294967295 msg='op=PAM:authentication acct=\"alice\" exe=\"/usr/sbin/sshd\" addr=10.0.0.5 terminal=ssh res=failed'
+type=USER_CMD msg=audit(1700000112.000:8): pid=1101 uid=0 auid=-1 ses=-1 msg='cwd=\"/tmp\" cmd=2F7573722F62696E2F6964 terminal=pts/0 res=success'
+type=SERVICE_START msg=audit(1700000113.000:9): pid=1 uid=0 auid=4294967295 ses=unset msg='unit=bar.service comm=\"systemd\" res=success'
+type=ADD_USER msg=audit(1700000114.000:10): pid=1301 uid=0 auid=1000 msg='op=adding user acct=\"eve\" exe=\"/usr/sbin/useradd\" res=success'
+type=SYSCALL msg=audit(1700000115.000:11): arch=c000003e syscall=59 success=yes exit=0 ppid=1 pid=1401 auid=4294967295 uid=0 ses=-1 comm=\"id\" exe=\"/usr/bin/id\"
+type=EOE msg=audit(1700000115.000:11):
+";
+        let (events, stats) = read_str(log, &ReadOptions::default()).unwrap();
+        assert_eq!(stats.errors, 0);
+        assert_eq!(events.len(), 11);
+
+        let sessions: Vec<Option<&str>> = events
+            .iter()
+            .map(|e| e.details.get("session").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            sessions,
+            [
+                Some("3"),
+                Some("17"),
+                Some("5"),
+                Some("9"),
+                Some("12"),
+                Some("42"),
+                None,
+                None,
+                None,
+                None,
+                None,
+            ]
+        );
     }
 }

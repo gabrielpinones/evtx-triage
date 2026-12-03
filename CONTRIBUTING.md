@@ -29,22 +29,23 @@ CI runs these commands on `ubuntu-latest` and `windows-latest`.
 ## Layout
 
 - `src/main.rs`: CLI entry point, stdout/stderr setup, broken-pipe handling, and exit codes (0, 1, 2).
-- `src/cli.rs`: `clap` parser definitions (`Cli`, `Command`, `TimelineArgs`, `InspectArgs`).
+- `src/cli.rs`: `clap` parser definitions (`Cli`, `Command`, `SelectArgs` shared by `timeline`, `stats` and `sessions`, and each subcommand's own arguments).
 - `src/model.rs`: normalized `TimelineEvent`, `EventKind`, `SourceKind`, `Severity`, `Flag`, and `format_ts`.
-- `src/pipeline.rs`: `run_timeline`, recursive file collection, filtering, sorting, detection, and `RunSummary`.
+- `src/pipeline.rs`: `collect_timeline` (recursive file collection, reading, sorting, detection, filtering, `RunSummary`) and `run_timeline`, which writes the result in the chosen format.
 - `src/source/mod.rs`: `Source` trait, `Format` enum, `detect_format`, `detect_format_bytes`, and `source_for`.
 - `src/source/evtx/`: `EvtxSource`, the dispatch table (`dispatch`) and per-event extractors (`account`, `fields`, `kerberos`, `logon`, `powershell`, `process`, `reader`, `service`, `task`).
 - `src/source/journald.rs`: `JournaldSource` for `journalctl -o json` exports.
 - `src/source/auditd.rs`: `AuditdSource` for Linux `audit.log` files.
 - `src/detect/mod.rs`: `Rule` trait, `DetectOptions`, `default_rules`, and `run`, with rules in `encoded_powershell`, `remote_logon_service`, `extras`, `process_rules`, `identity_rules` and `evasion_rules`.
 - `src/detect/yaml.rs`: `load_rules`, which reads the `--rules` directory and turns each YAML rule into a `Rule`. Example rules live in `rules/examples/`.
-- `src/output/mod.rs`: `write_jsonl`, `write_csv`, and `write_table` writers.
+- `src/output/mod.rs`: one writer per `--format`: `write_jsonl`, `write_csv`, `write_table`, `write_timesketch`, `write_bodyfile` and `write_html`.
+- `src/stats.rs` and `src/sessions.rs`: the `stats` and `sessions` subcommands, which take the events `collect_timeline` returns.
 - `src/inspect/`: hand-written EVTX header, chunk, and record-framing checker (`inspect_file`, `inspect_bytes`).
 - `tests/timeline_cli.rs` and `tests/inspect_cli.rs`: the main results of each subcommand against the fixture logs.
 - `tests/cli.rs`: the interface itself: help, usage errors, exit codes, what goes to stdout and stderr, colors, odd paths.
 - `tests/e2e.rs`: whole runs compared with the golden files in `tests/golden/`, plus scenarios such as mixed sources, damaged input and hostile text.
 
-When `timeline` runs, `main` parses `Cli` and calls `pipeline::run_timeline`. `collect_files` walks the input paths, `source::detect_format` identifies each file by its bytes, and `source::source_for` returns a `Box<dyn Source>` whose `read` method appends `TimelineEvent` values. `process_events` sorts them by `TimelineEvent::sort_key`, runs every `Rule` from `detect::default_rules` through `detect::run`, and then applies `--from`, `--to`, `--event-id`, and `--flagged-only`. Finally `output::write_jsonl`, `output::write_csv`, or `output::write_table` writes the timeline.
+When `timeline` runs, `main` parses `Cli` and calls `pipeline::run_timeline`. `collect_files` walks the input paths, `source::detect_format` identifies each file by its bytes, and `source::source_for` returns a `Box<dyn Source>` whose `read` method appends `TimelineEvent` values. `process_events` sorts them by `TimelineEvent::sort_key`, runs every `Rule` from `detect::default_rules` through `detect::run`, and then applies `--from`, `--to`, `--event-id`, and `--flagged-only`. Finally the writer for `--format` writes the timeline. `stats` and `sessions` call `collect_timeline` the same way and hand the events to their own writer.
 
 ## Rules the code follows
 

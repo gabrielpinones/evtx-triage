@@ -38,6 +38,22 @@ fn run_inspect(args: &[&str]) -> Output {
         .expect("evtx-triage inspect runs")
 }
 
+fn run_stats(args: &[&str]) -> Output {
+    evtx_triage()
+        .arg("stats")
+        .args(args)
+        .output()
+        .expect("evtx-triage stats runs")
+}
+
+fn run_sessions(args: &[&str]) -> Output {
+    evtx_triage()
+        .arg("sessions")
+        .args(args)
+        .output()
+        .expect("evtx-triage sessions runs")
+}
+
 /// Reduces a logged path to its final component regardless of host separator.
 fn file_name_only(path_str: &str) -> &str {
     path_str.rsplit(['/', '\\']).next().unwrap_or(path_str)
@@ -51,14 +67,18 @@ fn normalize_jsonl_event(mut val: Value) -> Value {
     val
 }
 
-fn parse_jsonl_normalized(stdout: &[u8]) -> Vec<Value> {
+fn parse_jsonl_raw(stdout: &[u8]) -> Vec<Value> {
     let text = String::from_utf8(stdout.to_vec()).expect("JSONL stdout is valid UTF-8");
     text.lines()
         .filter(|line| !line.is_empty())
-        .map(|line| {
-            let val: Value = serde_json::from_str(line).expect("each JSONL line is valid JSON");
-            normalize_jsonl_event(val)
-        })
+        .map(|line| serde_json::from_str(line).expect("each JSONL line is valid JSON"))
+        .collect()
+}
+
+fn parse_jsonl_normalized(stdout: &[u8]) -> Vec<Value> {
+    parse_jsonl_raw(stdout)
+        .into_iter()
+        .map(normalize_jsonl_event)
         .collect()
 }
 
@@ -183,15 +203,21 @@ fn first_json_diff(expected: &Value, actual: &Value, path: &str) -> Option<Strin
     }
 }
 
-fn assert_inspect_json_matches_golden(actual_stdout: &[u8], golden_rel: &str) {
-    let actual: Value = serde_json::from_slice(actual_stdout).expect("inspect JSON is valid");
-    let golden_bytes = fs::read(repo_path(golden_rel)).expect("golden inspect JSON exists");
-    let expected: Value =
-        serde_json::from_slice(&golden_bytes).expect("golden inspect JSON is valid");
+fn assert_json_matches_golden(actual_stdout: &[u8], golden_rel: &str) {
+    let actual: Value = serde_json::from_slice(actual_stdout).expect("JSON output is valid");
+    let golden_bytes = fs::read(repo_path(golden_rel)).expect("golden JSON file exists");
+    let expected: Value = serde_json::from_slice(&golden_bytes).expect("golden JSON file is valid");
 
     if let Some(diff) = first_json_diff(&expected, &actual, "$") {
-        panic!("inspect JSON mismatch against {golden_rel}: {diff}");
+        panic!("JSON mismatch against {golden_rel}: {diff}");
     }
+}
+
+fn write_pretty_json(path: &Path, stdout: &[u8]) {
+    let parsed: Value = serde_json::from_slice(stdout).expect("JSON output is valid");
+    let mut formatted = serde_json::to_string_pretty(&parsed).expect("format JSON");
+    formatted.push('\n');
+    fs::write(path, formatted).expect("write golden JSON");
 }
 
 fn write_normalized_jsonl(path: &Path, stdout: &[u8]) {
@@ -304,11 +330,26 @@ fn regenerate_golden_files() {
     let bad_magic = repo_path("tests/fixtures/format/sample_with_a_bad_chunk_magic.evtx");
     let inspect_out = run_inspect(&["--json", bad_magic.to_str().unwrap()]);
     assert_eq!(inspect_out.status.code(), Some(2));
-    let parsed: Value = serde_json::from_slice(&inspect_out.stdout).expect("inspect JSON is valid");
-    let mut formatted = serde_json::to_string_pretty(&parsed).expect("format inspect JSON");
-    formatted.push('\n');
-    fs::write(golden_dir.join("inspect_bad_chunk_magic.json"), formatted)
-        .expect("write golden inspect JSON");
+    write_pretty_json(
+        &golden_dir.join("inspect_bad_chunk_magic.json"),
+        &inspect_out.stdout,
+    );
+
+    let sessions_out = run_sessions(&[
+        win_dir.to_str().unwrap(),
+        linux_dir.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(sessions_out.status.code(), Some(2));
+    write_normalized_jsonl(&golden_dir.join("sessions.jsonl"), &sessions_out.stdout);
+
+    let stats_out = run_stats(&[
+        win_dir.to_str().unwrap(),
+        linux_dir.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(stats_out.status.code(), Some(2));
+    write_pretty_json(&golden_dir.join("stats.json"), &stats_out.stdout);
 }
 
 #[test]
@@ -360,7 +401,43 @@ fn golden_inspect_bad_chunk_magic_matches_current_output() {
         "stderr: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert_inspect_json_matches_golden(&out.stdout, "tests/golden/inspect_bad_chunk_magic.json");
+    assert_json_matches_golden(&out.stdout, "tests/golden/inspect_bad_chunk_magic.json");
+}
+
+#[test]
+fn golden_sessions_jsonl_matches_current_output() {
+    let win_dir = repo_path("tests/fixtures/attack-samples");
+    let linux_dir = repo_path("tests/fixtures/linux");
+    let out = run_sessions(&[
+        win_dir.to_str().unwrap(),
+        linux_dir.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_jsonl_matches_golden(&out.stdout, "tests/golden/sessions.jsonl");
+}
+
+#[test]
+fn golden_stats_json_matches_current_output() {
+    let win_dir = repo_path("tests/fixtures/attack-samples");
+    let linux_dir = repo_path("tests/fixtures/linux");
+    let out = run_stats(&[
+        win_dir.to_str().unwrap(),
+        linux_dir.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_json_matches_golden(&out.stdout, "tests/golden/stats.json");
 }
 
 #[test]
@@ -1175,4 +1252,247 @@ fn directory_with_unknown_files_and_one_good_log_skips_unknowns_and_exits_zero()
         stderr.contains("3 files skipped"),
         "expected stderr summary to report 3 skipped files, got: {stderr}"
     );
+}
+
+fn event_session_id(ev: &Value) -> Option<String> {
+    match ev["details"].get("session") {
+        Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
+        Some(Value::Number(n)) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+#[test]
+fn timesketch_matches_jsonl_across_all_fixtures() {
+    let all_fixtures = repo_path("tests/fixtures");
+    let fixtures_str = all_fixtures.to_str().unwrap();
+
+    let jsonl_out = run_timeline(&[fixtures_str, "--format", "jsonl"]);
+    let ts_out = run_timeline(&[fixtures_str, "--format", "timesketch"]);
+    assert_eq!(jsonl_out.status.code(), Some(2));
+    assert_eq!(
+        ts_out.status.code(),
+        Some(2),
+        "stderr: {}",
+        String::from_utf8_lossy(&ts_out.stderr)
+    );
+
+    let jsonl_events = parse_jsonl_raw(&jsonl_out.stdout);
+    let ts_text = String::from_utf8(ts_out.stdout).expect("timesketch output is UTF-8");
+    let ts_lines: Vec<&str> = ts_text.lines().collect();
+    assert_eq!(
+        ts_lines.len(),
+        jsonl_events.len(),
+        "timesketch line count must equal JSONL event count"
+    );
+
+    for (idx, (line, jsonl_ev)) in ts_lines.iter().zip(jsonl_events.iter()).enumerate() {
+        let ts_ev: Value = serde_json::from_str(line)
+            .unwrap_or_else(|e| panic!("timesketch line {idx} is invalid JSON: {e}\n{line}"));
+        assert!(
+            ts_ev.get("message").is_some_and(Value::is_string),
+            "timesketch line {idx} missing string message: {ts_ev}"
+        );
+        assert!(
+            ts_ev.get("timestamp_desc").is_some_and(Value::is_string),
+            "timesketch line {idx} missing string timestamp_desc: {ts_ev}"
+        );
+        assert!(
+            ts_ev.get("timestamp").and_then(Value::as_i64).is_some(),
+            "timesketch line {idx} missing integer timestamp: {ts_ev}"
+        );
+
+        let jsonl_ts = jsonl_ev["ts"].as_str().unwrap();
+        let expected_dt = format!(
+            "{}+00:00",
+            jsonl_ts.strip_suffix('Z').expect("JSONL ts ends with Z")
+        );
+        assert_eq!(
+            ts_ev.get("datetime").and_then(Value::as_str),
+            Some(expected_dt.as_str()),
+            "timesketch line {idx} datetime mismatch"
+        );
+
+        let flagged = !jsonl_ev["flags"].as_array().unwrap().is_empty();
+        if flagged {
+            assert!(
+                ts_ev
+                    .get("tag")
+                    .and_then(Value::as_array)
+                    .is_some_and(|tags| !tags.is_empty()),
+                "timesketch flagged event {idx} missing non-empty tag: {ts_ev}"
+            );
+        } else {
+            assert!(
+                ts_ev.get("tag").is_none(),
+                "timesketch unflagged event {idx} should not have tag: {ts_ev}"
+            );
+        }
+    }
+}
+
+#[test]
+fn bodyfile_matches_jsonl_across_all_fixtures() {
+    let all_fixtures = repo_path("tests/fixtures");
+    let fixtures_str = all_fixtures.to_str().unwrap();
+
+    let jsonl_out = run_timeline(&[fixtures_str, "--format", "jsonl"]);
+    let bf_out = run_timeline(&[fixtures_str, "--format", "bodyfile"]);
+    assert_eq!(jsonl_out.status.code(), Some(2));
+    assert_eq!(
+        bf_out.status.code(),
+        Some(2),
+        "stderr: {}",
+        String::from_utf8_lossy(&bf_out.stderr)
+    );
+
+    let jsonl_events = parse_jsonl_raw(&jsonl_out.stdout);
+    let bf_text = String::from_utf8(bf_out.stdout).expect("bodyfile output is UTF-8");
+    let bf_lines: Vec<&str> = bf_text.lines().collect();
+    assert_eq!(
+        bf_lines.len(),
+        jsonl_events.len(),
+        "bodyfile line count must equal JSONL event count"
+    );
+
+    for (idx, (line, jsonl_ev)) in bf_lines.iter().zip(jsonl_events.iter()).enumerate() {
+        let fields: Vec<&str> = line.split('|').collect();
+        assert_eq!(
+            fields.len(),
+            11,
+            "bodyfile line {idx} expected 11 pipe-separated fields, got {}: {line}",
+            fields.len()
+        );
+        let ts: jiff::Timestamp = jsonl_ev["ts"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .expect("valid JSONL ts");
+        let expected_sec = ts.as_second().to_string();
+        assert_eq!(
+            &fields[7..11],
+            [expected_sec.as_str(); 4],
+            "bodyfile line {idx} timestamp fields mismatch: {line}"
+        );
+    }
+}
+
+#[test]
+fn html_data_block_matches_jsonl_and_has_csp_across_all_fixtures() {
+    let all_fixtures = repo_path("tests/fixtures");
+    let fixtures_str = all_fixtures.to_str().unwrap();
+
+    let jsonl_out = run_timeline(&[fixtures_str, "--format", "jsonl"]);
+    let html_out = run_timeline(&[fixtures_str, "--format", "html"]);
+    assert_eq!(jsonl_out.status.code(), Some(2));
+    assert_eq!(
+        html_out.status.code(),
+        Some(2),
+        "stderr: {}",
+        String::from_utf8_lossy(&html_out.stderr)
+    );
+
+    let jsonl_events = parse_jsonl_raw(&jsonl_out.stdout);
+    let html = String::from_utf8(html_out.stdout).expect("HTML output is UTF-8");
+
+    let csp_prefix = "<meta http-equiv=\"Content-Security-Policy\" content=\"";
+    let csp_start = html
+        .find(csp_prefix)
+        .expect("HTML output must include Content-Security-Policy meta tag")
+        + csp_prefix.len();
+    let csp_len = html[csp_start..]
+        .find('"')
+        .expect("Content-Security-Policy meta tag must close content attribute");
+    assert!(
+        !html[csp_start..csp_start + csp_len].is_empty(),
+        "Content-Security-Policy meta tag content must not be empty"
+    );
+
+    let data_open = "<script type=\"application/json\" id=\"events\">";
+    let start = html
+        .find(data_open)
+        .expect("HTML output must include events script block")
+        + data_open.len();
+    let end = html[start..]
+        .to_ascii_lowercase()
+        .find("</script")
+        .expect("events script block must have closing tag");
+    let data = &html[start..start + end];
+
+    let html_events: Vec<Value> =
+        serde_json::from_str(data).expect("HTML events data block must parse as JSON array");
+    assert_eq!(html_events.len(), jsonl_events.len());
+    assert_eq!(html_events, jsonl_events);
+}
+
+#[test]
+fn stats_json_matches_jsonl_counts_across_all_fixtures() {
+    let all_fixtures = repo_path("tests/fixtures");
+    let fixtures_str = all_fixtures.to_str().unwrap();
+
+    let jsonl_out = run_timeline(&[fixtures_str, "--format", "jsonl"]);
+    let stats_out = run_stats(&[fixtures_str, "--json"]);
+    assert_eq!(jsonl_out.status.code(), Some(2));
+    assert_eq!(
+        stats_out.status.code(),
+        Some(2),
+        "stderr: {}",
+        String::from_utf8_lossy(&stats_out.stderr)
+    );
+
+    let jsonl_count = parse_jsonl_raw(&jsonl_out.stdout).len() as u64;
+    let stats: Value = serde_json::from_slice(&stats_out.stdout).expect("stats --json is valid");
+
+    assert_eq!(stats["events"].as_u64(), Some(jsonl_count));
+    let kinds_sum: u64 = stats["kinds"]
+        .as_array()
+        .expect("stats.kinds is an array")
+        .iter()
+        .map(|row| row["count"].as_u64().expect("kind count is u64"))
+        .sum();
+    assert_eq!(kinds_sum, jsonl_count);
+}
+
+#[test]
+fn sessions_json_opened_by_matches_jsonl_across_all_fixtures() {
+    let all_fixtures = repo_path("tests/fixtures");
+    let fixtures_str = all_fixtures.to_str().unwrap();
+
+    let jsonl_out = run_timeline(&[fixtures_str, "--format", "jsonl"]);
+    let sessions_out = run_sessions(&[fixtures_str, "--json"]);
+    assert_eq!(jsonl_out.status.code(), Some(2));
+    assert_eq!(
+        sessions_out.status.code(),
+        Some(2),
+        "stderr: {}",
+        String::from_utf8_lossy(&sessions_out.stderr)
+    );
+
+    let jsonl_events = parse_jsonl_raw(&jsonl_out.stdout);
+    let sessions = parse_jsonl_raw(&sessions_out.stdout);
+    assert!(!sessions.is_empty());
+
+    for (idx, session) in sessions.iter().enumerate() {
+        let opened_by = &session["opened_by"];
+        let host = session["host"].as_str().unwrap();
+        let linux_sid = session.get("session").and_then(Value::as_str);
+
+        let found = jsonl_events.iter().any(|ev| {
+            let ref_matches = ev["ts"] == opened_by["ts"]
+                && ev.get("channel") == opened_by.get("channel")
+                && ev.get("record_id") == opened_by.get("record_id")
+                && ev["host"].as_str() == Some(host);
+            if !ref_matches {
+                return false;
+            }
+            ev["kind"] == "logon_success"
+                || (matches!(ev["source"].as_str(), Some("journald" | "auditd"))
+                    && linux_sid.is_some_and(|sid| event_session_id(ev).as_deref() == Some(sid)))
+        });
+
+        assert!(
+            found,
+            "session {idx} opened_by {opened_by} did not match a logon_success or Linux session event in JSONL: {session}"
+        );
+    }
 }

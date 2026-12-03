@@ -154,6 +154,11 @@ fn truncate_one_line(s: &str, max_chars: usize) -> String {
     format!("{}...", &single_line[..end])
 }
 
+fn session_from_unit(unit: &str) -> Option<&str> {
+    let id = unit.strip_prefix("session-")?.strip_suffix(".scope")?;
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then_some(id)
+}
+
 fn build_event(
     map: &Map<String, Value>,
     ts: Timestamp,
@@ -196,6 +201,13 @@ fn build_event(
         event
             .details
             .insert("unit".to_string(), Value::String(unit.to_string()));
+        if !event.details.contains_key("session")
+            && let Some(session) = session_from_unit(unit)
+        {
+            event
+                .details
+                .insert("session".to_string(), Value::String(session.to_string()));
+        }
     }
 
     Some(event)
@@ -743,5 +755,41 @@ mod tests {
         assert_eq!(count(EventKind::PrivilegedCommand), 3);
         assert_eq!(count(EventKind::UserCreate), 1);
         assert_eq!(count(EventKind::ServiceStart), 1);
+    }
+
+    #[test]
+    fn extracts_session_from_systemd_unit_when_unset() {
+        let lines = [
+            r#"{"__REALTIME_TIMESTAMP":"1700000001000000","_HOSTNAME":"web01","SYSLOG_IDENTIFIER":"sudo","_SYSTEMD_UNIT":"session-12.scope","MESSAGE":"   alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/id"}"#,
+            r#"{"__REALTIME_TIMESTAMP":"1700000002000000","_HOSTNAME":"web01","SYSLOG_IDENTIFIER":"useradd","_SYSTEMD_UNIT":"session-0.scope","MESSAGE":"new user: name=test, UID=1001, GID=1001, home=/home/test, shell=/bin/bash"}"#,
+            r#"{"__REALTIME_TIMESTAMP":"1700000003000000","_HOSTNAME":"web01","SYSLOG_IDENTIFIER":"systemd-logind","_SYSTEMD_UNIT":"session-12.scope","MESSAGE":"New session 99 of user alice."}"#,
+            r#"{"__REALTIME_TIMESTAMP":"1700000004000000","_HOSTNAME":"web01","SYSLOG_IDENTIFIER":"sudo","_SYSTEMD_UNIT":"session-x.scope","MESSAGE":"   alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/id"}"#,
+            r#"{"__REALTIME_TIMESTAMP":"1700000005000000","_HOSTNAME":"web01","SYSLOG_IDENTIFIER":"sudo","_SYSTEMD_UNIT":"user@1000.service","MESSAGE":"   alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/id"}"#,
+            r#"{"__REALTIME_TIMESTAMP":"1700000006000000","_HOSTNAME":"web01","SYSLOG_IDENTIFIER":"sudo","_SYSTEMD_UNIT":"session-.scope","MESSAGE":"   alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/id"}"#,
+            r#"{"__REALTIME_TIMESTAMP":"1700000007000000","_HOSTNAME":"web01","SYSLOG_IDENTIFIER":"sudo","_SYSTEMD_UNIT":"session-12.service","MESSAGE":"   alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/id"}"#,
+            r#"{"__REALTIME_TIMESTAMP":"1700000008000000","_HOSTNAME":"web01","SYSLOG_IDENTIFIER":"sudo","_SYSTEMD_UNIT":"session-12a.scope","MESSAGE":"   alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/id"}"#,
+        ];
+
+        let (events, stats) = read_lines(&lines, &ReadOptions::default());
+        assert_eq!(stats.errors, 0);
+        assert_eq!(events.len(), 8);
+
+        let sessions: Vec<Option<&str>> = events
+            .iter()
+            .map(|e| e.details.get("session").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            sessions,
+            [
+                Some("12"),
+                Some("0"),
+                Some("99"),
+                None,
+                None,
+                None,
+                None,
+                None,
+            ]
+        );
     }
 }

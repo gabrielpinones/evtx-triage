@@ -17,12 +17,11 @@ use crate::output;
 use crate::output::table::severity_style;
 use crate::source::{self, ReadOptions};
 
-/// Everything `run_timeline` needs, already parsed from the command line.
+/// Options for collecting and filtering events, shared by timeline, stats and sessions.
 #[derive(Debug, Clone)]
 pub struct TimelineOptions {
     /// Files or directories. Directories are walked recursively.
     pub paths: Vec<PathBuf>,
-    pub format: OutputFormat,
     /// Inclusive lower bound.
     pub from: Option<Timestamp>,
     /// Exclusive upper bound.
@@ -138,11 +137,14 @@ fn count(n: u64, singular: &str, plural: &str) -> String {
     }
 }
 
-/// Builds the timeline and writes it to `out`.
+/// Reads, filters, sorts and runs detection rules on the input logs.
 ///
-/// Returns `Err` only when no input file could be read. Damaged records and
-/// unreadable files are counted in the summary instead.
-pub fn run_timeline(options: &TimelineOptions, out: &mut dyn Write) -> anyhow::Result<RunSummary> {
+/// Returns `Err` only when no input file could be read or `--rules` fails to
+/// load. Damaged records and unreadable files are counted in the summary
+/// instead.
+pub fn collect_timeline(
+    options: &TimelineOptions,
+) -> anyhow::Result<(Vec<TimelineEvent>, RunSummary)> {
     let rules = build_rules(options)?;
     let files = collect_files(&options.paths)?;
     let mut summary = RunSummary::default();
@@ -185,12 +187,6 @@ pub fn run_timeline(options: &TimelineOptions, out: &mut dyn Write) -> anyhow::R
     }
 
     let (final_events, hidden) = process_events(events, options, &rules);
-    match options.format {
-        OutputFormat::Jsonl => output::write_jsonl(out, &final_events)?,
-        OutputFormat::Csv => output::write_csv(out, &final_events)?,
-        OutputFormat::Table => output::write_table(out, &final_events)?,
-    }
-
     summary.events_hidden = hidden;
     summary.events_written = final_events.len() as u64;
     summary.events_flagged = final_events.iter().filter(|e| !e.flags.is_empty()).count() as u64;
@@ -199,6 +195,27 @@ pub fn run_timeline(options: &TimelineOptions, out: &mut dyn Write) -> anyhow::R
             .flag_counts
             .entry((flag.severity, flag.rule.as_ref().to_owned()))
             .or_default() += 1;
+    }
+    Ok((final_events, summary))
+}
+
+/// Builds the timeline and writes it to `out`.
+///
+/// Returns `Err` only when no input file could be read. Damaged records and
+/// unreadable files are counted in the summary instead.
+pub fn run_timeline(
+    options: &TimelineOptions,
+    format: OutputFormat,
+    out: &mut dyn Write,
+) -> anyhow::Result<RunSummary> {
+    let (events, summary) = collect_timeline(options)?;
+    match format {
+        OutputFormat::Jsonl => output::write_jsonl(out, &events)?,
+        OutputFormat::Csv => output::write_csv(out, &events)?,
+        OutputFormat::Table => output::write_table(out, &events)?,
+        OutputFormat::Timesketch => output::write_timesketch(out, &events)?,
+        OutputFormat::Bodyfile => output::write_bodyfile(out, &events)?,
+        OutputFormat::Html => output::write_html(out, &events)?,
     }
     Ok(summary)
 }
@@ -337,7 +354,9 @@ mod tests {
     use crate::model::{EventKind, Flag, Severity, SourceKind, TimelineEvent};
     use crate::source::ReadOptions;
 
-    use super::{RunSummary, TimelineOptions, build_rules, collect_files, run_timeline};
+    use super::{
+        RunSummary, TimelineOptions, build_rules, collect_files, collect_timeline, run_timeline,
+    };
 
     fn process_events(
         events: Vec<TimelineEvent>,
@@ -350,7 +369,6 @@ mod tests {
     fn default_options() -> TimelineOptions {
         TimelineOptions {
             paths: Vec::new(),
-            format: OutputFormat::Jsonl,
             from: None,
             to: None,
             event_ids: Vec::new(),
@@ -541,7 +559,7 @@ mod tests {
         opts.paths = vec![dir.path().to_path_buf()];
 
         let mut out = Vec::new();
-        let err = run_timeline(&opts, &mut out).unwrap_err();
+        let err = run_timeline(&opts, OutputFormat::Jsonl, &mut out).unwrap_err();
         let msg = format!("{err:#}");
         assert!(msg.contains("1 skipped"), "unexpected error: {msg}");
         assert!(msg.contains("0 failed"), "unexpected error: {msg}");
@@ -558,7 +576,7 @@ mod tests {
         opts.paths = vec![empty];
 
         let mut out = Vec::new();
-        let err = run_timeline(&opts, &mut out).unwrap_err();
+        let err = run_timeline(&opts, OutputFormat::Jsonl, &mut out).unwrap_err();
         let msg = format!("{err:#}");
         assert!(msg.contains("1 skipped"), "unexpected error: {msg}");
         assert!(out.is_empty());
@@ -708,11 +726,62 @@ mod tests {
         opts.rules_dir = Some(missing_rules);
 
         let mut out = Vec::new();
-        let err = run_timeline(&opts, &mut out).unwrap_err();
+        let err = run_timeline(&opts, OutputFormat::Jsonl, &mut out).unwrap_err();
         let msg = format!("{err:#}");
         assert!(
             msg.contains("missing-rules-dir"),
             "rules load should fail before reading input, got: {msg}"
         );
+    }
+
+    #[test]
+    fn collect_timeline_populates_summary_for_filtered_events() {
+        let dir = TempDir::new().unwrap();
+        let log_path = dir.path().join("journald.json");
+        let lines = [
+            serde_json::json!({
+                "__CURSOR": "s=1;i=1",
+                "__REALTIME_TIMESTAMP": "1700000055000000",
+                "_HOSTNAME": "web01",
+                "SYSLOG_IDENTIFIER": "sudo",
+                "_PID": "1125",
+                "MESSAGE": "   alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/id"
+            }),
+            serde_json::json!({
+                "__CURSOR": "s=1;i=2",
+                "__REALTIME_TIMESTAMP": "1700000060000000",
+                "_HOSTNAME": "web01",
+                "SYSLOG_IDENTIFIER": "sudo",
+                "_PID": "1130",
+                "MESSAGE": "   alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/tmp/x.sh"
+            }),
+        ];
+        let body: String = lines.iter().map(|v| format!("{v}\n")).collect();
+        fs::write(&log_path, body).unwrap();
+
+        let mut opts = default_options();
+        opts.paths = vec![log_path];
+
+        let (events, summary) = collect_timeline(&opts).unwrap();
+        assert_eq!(events.len(), 2);
+        assert_eq!(summary.files_read, 1);
+        assert_eq!(summary.records_seen, 2);
+        assert_eq!(summary.events_written, 2);
+        assert_eq!(summary.events_flagged, 1);
+        assert_eq!(summary.events_hidden, 0);
+        assert_eq!(
+            summary
+                .flag_counts
+                .get(&(Severity::Medium, "exec_from_tmp".to_owned()))
+                .copied(),
+            Some(1)
+        );
+
+        opts.flagged_only = true;
+        let (flagged_events, flagged_summary) = collect_timeline(&opts).unwrap();
+        assert_eq!(flagged_events.len(), 1);
+        assert_eq!(flagged_summary.events_written, 1);
+        assert_eq!(flagged_summary.events_flagged, 1);
+        assert_eq!(flagged_summary.flag_counts, summary.flag_counts);
     }
 }
